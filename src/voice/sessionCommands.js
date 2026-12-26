@@ -17,6 +17,7 @@ function createDefaultReticle(pointer) {
 export function createVoiceCommands({
   runner,
   dataManager,
+  viewer = null,
   annotations = null,
   createSession,
   createController,
@@ -40,6 +41,7 @@ export function createVoiceCommands({
         runner,
         ui,
         dataManager,
+        viewer,
         backend,
         debugSink,
         createController,
@@ -58,6 +60,7 @@ export function createVoiceCommands({
   // Retain the existing controller's inspection surface for browser tools.
   const controls = adapter.controller || session;
   controls.session = session;
+  controls.runner = runner;
   const updateStatus = session.subscribe((event) => {
     if (event.type !== 'state') return;
     ui.root.dataset.status = event.state;

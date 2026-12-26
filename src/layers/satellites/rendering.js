@@ -148,6 +148,11 @@ export function createRendering({
 
     for (const [noradId, sat] of layerState._catalog) {
       if (sat.group === 'dense') continue;
+      if (layerState._isolatedNorads && !layerState._isolatedNorads.has(noradId)) {
+        const point = layerState._points.get(noradId);
+        if (point && point.show) point.show = false;
+        continue;
+      }
       const pos = parts.orbits.propagatePosition(sat.satrec, now);
       if (!pos) continue;
 

@@ -21,6 +21,8 @@ export function createState({ services }) {
 
   state._points = new Map();
   // noradId → point primitive
+  /** Isolated NORAD IDs when airspace corridor scanning is active (null = show all) */
+  state._isolatedNorads = null;
   /** Stable lightweight records reused by the detection overlay between updates. */
 
   state._detectionObjects = new Map();

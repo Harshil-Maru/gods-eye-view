@@ -389,7 +389,10 @@ export function createGevActionRunner({
         }
         throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
-      const enabled = Boolean(args.enabled);
+      const enabled =
+        args.enabled !== undefined
+          ? Boolean(args.enabled)
+          : (args.visible !== undefined ? Boolean(args.visible) : true);
       if (enabled) {
         const pending = dataManager.getAll?.().find((l) => l.id === layerId);
         reportProgress('layer', pending?.name || layerId);
@@ -2199,7 +2202,7 @@ async function trackEntity(
     error: 'Tracking request was superseded by a newer voice turn',
   });
   if (!isCurrent()) return cancelled();
-  const query = String(args.query || '').trim();
+  const query = String(args.query || args.entityId || '').trim();
   if (!query) throw new Error('track_entity needs a query');
 
   // Fire queries route to the FIRMS layer's strongest detection

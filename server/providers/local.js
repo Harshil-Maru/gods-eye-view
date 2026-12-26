@@ -26,6 +26,9 @@ import { weatherProxy } from './weather.js';
 import { firePerimetersProxy } from './firePerimeters.js';
 import { cycloneProxy } from './cyclones.js';
 import { windProxy } from './wind.js';
+import { argusProxy } from './argus.js';
+import { geminiVoiceProxy } from './geminiVoice.js';
+import { finetuneApiPlugin } from './finetuneLogger.js';
 
 /**
  * Construct the local provider plugins in their established order.
@@ -33,6 +36,9 @@ import { windProxy } from './wind.js';
  */
 function localProviderPlugins({ realtime } = {}) {
   return [
+    geminiVoiceProxy(),
+    finetuneApiPlugin(),
+    argusProxy(),
     openSkyProxy(),
     celestrakProxy(),
     tomtomProxy(),

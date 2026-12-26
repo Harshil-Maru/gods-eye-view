@@ -15,7 +15,7 @@ import { MAX_DISPLAYED_REFERENTS, normalizeReferents } from './referents.js';
 const MAX_STEPS = 6;
 const MAX_LINES = 6;
 const MAX_NOTES = 6;
-const MAX_CAPTION = 220;
+const MAX_CAPTION = 4000;
 
 const STATUS_TEXT = Object.freeze({
   running: 'in progress',
@@ -101,6 +101,7 @@ export function reduceVoiceCard(state, event) {
   if (!event?.type) return state;
   switch (event.type) {
     case 'state':
+      if (event.preserveCard) return state;
       return ['idle', 'error'].includes(event.state)
         ? initialVoiceCardState()
         : state;
@@ -139,7 +140,7 @@ export function reduceVoiceCard(state, event) {
       // transcript is normalized.
       const running = `${sameResponse ? state.assistant : ''}${text}`;
       const assistant = event.final
-        ? caption(text)
+        ? text.trim()
         : running.length > MAX_CAPTION
           ? `…${running.slice(-(MAX_CAPTION - 1))}`
           : running;
@@ -152,6 +153,7 @@ export function reduceVoiceCard(state, event) {
     }
     case 'action-call': {
       const stepSeq = state.stepSeq + 1;
+      const stepArgs = event.arguments || event.args || {};
       return reveal({
         ...state,
         stepSeq,
@@ -161,7 +163,7 @@ export function reduceVoiceCard(state, event) {
             id: stepSeq,
             callId: event.callId || null,
             name: event.name,
-            label: planStepLabel(event.name, event.arguments || {}),
+            label: planStepLabel(event.name, stepArgs),
             status: 'running',
             detail: '',
             annotationIds: [],

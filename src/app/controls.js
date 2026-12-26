@@ -1,6 +1,7 @@
 import { catalogControlServices } from './catalog.js';
 import { StyleManager } from '../ui/composition.js';
-import { flyToAustin } from '../camera.js';
+import { GLOBE_VIEW } from '../locations.js';
+import * as Cesium from 'cesium';
 import { initCockpitCloudEffects } from '../cockpitCloudEffects.js';
 
 /** Construct the existing controls and camera presentation. */
@@ -39,10 +40,18 @@ export function createApplicationControls({
   });
   defer(() => cockpitCloudEffects?.destroy());
 
-  // If no share link state, do default fly-to Austin
+  // If no share link state, start at the full globe view
   if (!styleManager.hasShareState) {
-    loaderStatus.textContent = 'Flying to Austin, TX...';
-    defer(flyToAustin(viewer));
+    loaderStatus.textContent = 'Initializing globe view...';
+    // Set the camera to a full-earth globe view immediately (no animation)
+    viewer.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(0, 20, GLOBE_VIEW.heightM),
+      orientation: {
+        heading: 0,
+        pitch: Cesium.Math.toRadians(GLOBE_VIEW.pitchDeg),
+        roll: 0,
+      },
+    });
   } else {
     loaderStatus.textContent = 'Restoring shared view...';
   }

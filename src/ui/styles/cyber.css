@@ -257,14 +257,16 @@
     #weather-panel,
     #recent-imagery-panel,
     #street-level-panel,
-    #global-context-panel
+    #global-context-panel,
+    #argus-panel
   ).collapsed
   > :is(
     .cctv-panel-inner,
     .weather-panel-inner,
     .recent-imagery-panel-inner,
     .street-level-panel-inner,
-    .global-context-panel-inner
+    .global-context-panel-inner,
+    .argus-panel-inner
   ) {
   padding: 0;
 }
@@ -276,14 +278,16 @@
     #weather-panel,
     #recent-imagery-panel,
     #street-level-panel,
-    #global-context-panel
+    #global-context-panel,
+    #argus-panel
   ).collapsed
   > :is(
     .cctv-panel-inner,
     .weather-panel-inner,
     .recent-imagery-panel-inner,
     .street-level-panel-inner,
-    .global-context-panel-inner
+    .global-context-panel-inner,
+    .argus-panel-inner
   )
   > .panel-header {
   box-sizing: border-box;
@@ -1724,6 +1728,7 @@
   :root[data-ui-theme='cyber']
     #right-context-rail
     > :is(
+      #argus-panel,
       #pp-toggles,
       #cctv-panel,
       #weather-panel,

@@ -20,6 +20,7 @@ const SHARE_PANEL_STATE_SPECS = Object.freeze([
   { id: 'global-context-panel' },
   { id: 'pp-toggles' },
   { id: 'param-slider-panel' },
+  { id: 'argus-panel' },
 ]);
 /** Standard map-view panels cleared out of the way on a fresh Cockpit entry. */
 const COCKPIT_ENTRY_COLLAPSE_PANEL_IDS = Object.freeze([
@@ -32,6 +33,7 @@ const COCKPIT_ENTRY_COLLAPSE_PANEL_IDS = Object.freeze([
   'pp-toggles',
   'global-context-panel',
   'radio-panel',
+  'argus-panel',
 ]);
 
 /** Own panel disclosure, docking, persistence and Cockpit rail restoration. */
@@ -294,6 +296,7 @@ export class PanelChrome {
       'recent-imagery-panel',
       'street-level-panel',
       'global-context-panel',
+      'argus-panel',
     ].includes(panelEl?.id);
     const collapsed = panelEl.classList.contains('collapsed');
     panelEl

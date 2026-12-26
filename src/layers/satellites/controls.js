@@ -21,6 +21,37 @@ export function createControls({ state: layerState, services, parts, source }) {
     return POINT_STYLES[group] || POINT_STYLES.visual;
   }
 
+  /**
+   * Apply point visibility filtering when airspace isolation is active.
+   */
+  function _applyAirspaceIsolation() {
+    if (!layerState._points) return;
+    const isolated = layerState._isolatedNorads;
+    for (const [noradId, point] of layerState._points) {
+      if (noradId === layerState._trackedNorad) {
+        point.show = false;
+        continue;
+      }
+      point.show = isolated ? isolated.has(noradId) : true;
+    }
+  }
+
+  /**
+   * Restrict visible satellites to specific NORAD IDs (e.g. from an airspace scan).
+   * Pass null or empty array to restore all satellites.
+   * @param {Array<number|string>|Set<number>|null} noradIds
+   */
+  function setAirspaceIsolation(noradIds) {
+    if (!noradIds || (Array.isArray(noradIds) && noradIds.length === 0)) {
+      layerState._isolatedNorads = null;
+    } else {
+      const arr = Array.isArray(noradIds) ? noradIds : Array.from(noradIds);
+      layerState._isolatedNorads = new Set(arr.map(Number));
+    }
+    _applyAirspaceIsolation();
+    _notifyRowControls();
+  }
+
   /** Tell the manager to re-render this layer's row (chip state / legend counts). */
 
   function _notifyRowControls() {
@@ -123,6 +154,11 @@ export function createControls({ state: layerState, services, parts, source }) {
           layerState._catalog.get(noradId)?.group === 'dense'
         )
           continue;
+        if (
+          layerState._isolatedNorads &&
+          !layerState._isolatedNorads.has(noradId)
+        )
+          continue;
         const shouldTake = (idx - start) % stride === 0;
         idx++;
         if (!shouldTake) continue;
@@ -203,6 +239,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         latitude: pos.latitude,
         longitude: pos.longitude,
         altitudeM: pos.altitude,
+        speedKmS: pos.speedMps ? pos.speedMps / 1000 : null,
       };
     },
 
@@ -428,8 +465,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         layerState._denseStatus = 'idle';
         layerState._denseError = null;
       }
-      if (catalogChanged)
-        console.log(`[Data:Satellites] Catalog mode: ${catalog}`);
+      if (Object.hasOwn(params, 'isolatedNorads')) {
+        setAirspaceIsolation(params.isolatedNorads);
+      }
       if (Object.hasOwn(params, 'selectedSatTrackingId')) {
         const requested = parts.tracking._normalizeTrackedNorad(
           params.selectedSatTrackingId,
@@ -462,6 +500,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         showPoints: layerState._params.showPoints,
         showOrbits: layerState._params.showOrbits,
         selectedSatTrackingId: layerState._trackedNorad,
+        isolatedNorads: layerState._isolatedNorads
+          ? Array.from(layerState._isolatedNorads)
+          : null,
       };
     },
 
@@ -549,12 +590,16 @@ export function createControls({ state: layerState, services, parts, source }) {
         error: layerState._lastError,
       };
     },
+
+    setAirspaceIsolation,
   };
 
   return {
     _pointStyleFor,
     _notifyRowControls,
     _classTally,
+    _applyAirspaceIsolation,
+    setAirspaceIsolation,
     satelliteVisualsVisible,
     satelliteCatalogModeChanged,
     methods,

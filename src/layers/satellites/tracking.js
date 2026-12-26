@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { twoline2satrec } from 'satellite.js';
 import { satelliteClassLabel } from '../../data/satelliteClass.js';
 import {
   ISS_NORAD,
@@ -7,6 +8,7 @@ import {
   TRACK_VIEW_FROM_HIGH_SCALE,
   TRACK_VIEW_FROM_LEO,
 } from './policy.js';
+import { argusClient } from '../../services/argusClient.js';
 
 export function createTracking({ state: layerState, services, parts, source }) {
   const { clearFocusTarget, publishFocusTargetFromCachedPosition } =
@@ -391,9 +393,50 @@ export function createTracking({ state: layerState, services, parts, source }) {
   function _trackSatellite(noradId, { origin = 'programmatic' } = {}) {
     _clearTracking(false, { origin });
 
-    const point = layerState._points.get(noradId);
-    const sat = layerState._catalog.get(noradId);
-    if (!point || !sat) return;
+    let point = layerState._points.get(noradId);
+    let sat = layerState._catalog.get(noradId);
+    if (!sat) {
+      argusClient.getDna(noradId).then((dna) => {
+        if (!dna || !dna.tle) return;
+        const tle1 = dna.tle.tle_line1?.value;
+        const tle2 = dna.tle.tle_line2?.value;
+        if (!tle1 || !tle2) return;
+        const satrec = twoline2satrec(tle1, tle2);
+        if (!satrec || satrec.error !== 0) return;
+        const satName = dna.identity?.name?.value || `SAT-${noradId}`;
+        layerState._catalog.set(noradId, {
+          name: satName,
+          satrec,
+          group: 'argus',
+        });
+        const now = new Date();
+        const pos = parts.orbits.propagatePosition(satrec, now);
+        if (pos) {
+          if (!layerState._pointCollection && layerState._viewer) {
+            layerState._pointCollection = new Cesium.PointPrimitiveCollection();
+            layerState._viewer.scene.primitives.add(layerState._pointCollection);
+          }
+          if (layerState._pointCollection) {
+            const newPoint = layerState._pointCollection.add({
+              position: Cesium.Cartesian3.fromDegrees(
+                pos.longitude,
+                pos.latitude,
+                pos.altitude,
+              ),
+              pixelSize: 6,
+              color: Cesium.Color.fromCssColorString('#38bdf8'),
+              outlineColor: Cesium.Color.BLACK,
+              outlineWidth: 1,
+              scaleByDistance: new Cesium.NearFarScalar(1e6, 1.5, 2e7, 0.6),
+              id: noradId,
+            });
+            layerState._points.set(noradId, newPoint);
+          }
+        }
+        _trackSatellite(noradId, { origin });
+      }).catch((e) => console.warn('[Satellites] Dynamic tracking registration failed:', e));
+      return;
+    }
 
     layerState._trackedNorad = noradId;
     layerState._trackedFrameNumber = -1;
@@ -404,7 +447,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // entity must own a point graphic so the Viewer's tracking camera can
     // resolve a bounding sphere and engage viewFrom (a label-only entity
     // left the camera stranded; this mirrors the proven flights pattern).
-    point.show = false;
+    if (point) point.show = false;
 
     // Show orbital path
     parts.rendering._showOrbitPath(noradId, Cesium.Color.YELLOW);
@@ -414,7 +457,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Falls back to the point primitive's 1s-throttled position if SGP4 fails.
     const positionProperty = new Cesium.CallbackProperty(() => {
       const pos = _getTrackedFramePosition();
-      return pos ? layerState._trackedFrameCartesian : point.position;
+      return pos ? layerState._trackedFrameCartesian : (point?.position || Cesium.Cartesian3.ZERO);
     }, false);
 
     const name = sat.name.trim();
@@ -456,6 +499,46 @@ export function createTracking({ state: layerState, services, parts, source }) {
       position: Cesium.Cartesian3.clone(point.position),
       origin,
     });
+    _emitAwarenessEvent('gev:satellite-tracked', { noradId, name });
+    _emitAwarenessEvent('argus:satellite-selected', { noradId, name });
+
+    // Asynchronously enrich with ARGUS Satellite DNA & ML Anomaly Assessment
+    argusClient.getSummary(noradId).then((argus) => {
+      if (argus && layerState._trackedNorad === noradId && layerState._trackedEntity) {
+        const isAnomaly = Boolean(argus.is_anomaly);
+        const isThreat = argus.is_threat;
+        const accent = isAnomaly || isThreat ? '#ef4444' : '#22c55e';
+        const altitudeText = Number.isFinite(initialPos?.altitude)
+          ? `${Math.round(initialPos.altitude / 1000)} km`
+          : 'Altitude N/A';
+        const anomalyText = Number.isFinite(argus.anomaly_score)
+          ? `${isAnomaly ? 'DETECTED' : 'NORMAL'} (${argus.anomaly_score})`
+          : 'NO DATA';
+
+        const details = [
+          `ARGUS DNA · ${argus.object_type || 'Type N/A'} · ${argus.country || 'Country N/A'}`,
+          `${altitudeText} · ${argus.orbit_class || 'Orbit N/A'} · NORAD ${noradId}`,
+          `ML: ${argus.predicted_category || 'N/A'} · Anomaly: ${anomalyText}`,
+        ];
+        if (argus.mass_kg) {
+          const confidence = Number.isFinite(argus.confidence_score)
+            ? `${(argus.confidence_score * 100).toFixed(0)}%`
+            : 'N/A';
+          details.push(`Mass: ${Math.round(argus.mass_kg).toLocaleString()} kg · Data confidence: ${confidence}`);
+        }
+
+        layerState._trackedEntity.gevLabelModel = {
+          title: argus.name || name,
+          details,
+          accent,
+        };
+        if (layerState._trackedEntity.point) {
+          layerState._trackedEntity.point.color = (isAnomaly || isThreat) ? Cesium.Color.RED : Cesium.Color.LIME;
+        }
+        refreshTrackedReadout(layerState._trackedEntity);
+      }
+    });
+
     selectTrackedSubjectContext(_contextSubjectMetadata(noradId, initialPos));
     layerState._contextRefreshedAtMs = Date.now();
 

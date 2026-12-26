@@ -96,6 +96,7 @@ export class PanelLayoutController {
     this._ppToggles = document.getElementById('pp-toggles');
     this._cctvPanel = document.getElementById('cctv-panel');
     this._weatherPanel = document.getElementById('weather-panel');
+    this._argusPanel = document.getElementById('argus-panel');
     this._recentImageryPanel = document.getElementById('recent-imagery-panel');
     this._streetLevelPanel = document.getElementById('street-level-panel');
     this._sliderPanel = document.getElementById('param-slider-panel');
@@ -199,6 +200,7 @@ export class PanelLayoutController {
     stack.prepend(this._ppToggles);
     const globalContextPanel = document.getElementById('global-context-panel');
     for (const panel of [
+      this._argusPanel,
       this._cctvPanel,
       this._weatherPanel,
       this._recentImageryPanel,
@@ -231,6 +233,7 @@ export class PanelLayoutController {
       this._rightStackResizeObserver.observe(stack);
       for (const panel of [
         this._ppToggles,
+        this._argusPanel,
         this._cctvPanel,
         this._weatherPanel,
         this._recentImageryPanel,

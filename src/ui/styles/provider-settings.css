@@ -2,7 +2,17 @@
    POWER UP — in-app key setup (dev server only, src/keySetup.js)
    Same voice as the first-run launcher: glass card, cyan trim,
    mono kickers. The chip retires once every key is configured.
+
+   ARGUS: Power-up chip and key-setup dialog are hidden from the
+   default UI. They remain available in the DOM for API/script
+   access but are not shown to the operator.
    ============================================================ */
+
+/* --- ARGUS override: hide chip + dialog entirely --- */
+#key-setup-chip,
+#key-setup {
+  display: none !important;
+}
 
 #key-setup-chip {
   position: fixed;

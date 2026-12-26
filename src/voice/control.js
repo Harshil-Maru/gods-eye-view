@@ -35,13 +35,16 @@ export function createVoiceControl({ reset = false } = {}) {
       </div>
       <section id="gev-voice-card" class="gev-voice-card" hidden aria-label="Voice assistant">
         <div class="gev-voice-card-header">
-          <span class="gev-voice-card-kicker">VOICE</span>
+          <span class="gev-voice-card-kicker">ARGUS AI</span>
           <span id="gev-voice-card-phase" class="gev-voice-card-phase"></span>
-          <button id="gev-voice-card-dismiss" class="gev-voice-card-dismiss" type="button" aria-label="Dismiss voice card">×</button>
+          <div class="gev-voice-card-actions">
+            <button id="gev-voice-card-copy" class="gev-voice-card-copy" type="button" aria-label="Copy output text" title="Copy calculated intelligence text">COPY</button>
+            <button id="gev-voice-card-dismiss" class="gev-voice-card-dismiss" type="button" aria-label="Dismiss voice card">×</button>
+          </div>
         </div>
         <p id="gev-voice-card-user" class="gev-voice-card-caption" data-role="user" hidden><span class="gev-voice-card-who">YOU</span><span id="gev-voice-card-user-text" class="gev-voice-card-text"></span></p>
         <p id="gev-voice-card-pointer" class="gev-voice-card-pointer" hidden><span id="gev-voice-card-pointer-kind" class="gev-voice-card-who">THIS</span><span class="gev-voice-card-sr">: </span><span id="gev-voice-card-pointer-text" class="gev-voice-card-pointer-label"></span></p>
-        <p id="gev-voice-card-assistant" class="gev-voice-card-caption" data-role="assistant" hidden><span class="gev-voice-card-who">GEV</span><span id="gev-voice-card-assistant-text" class="gev-voice-card-text"></span></p>
+        <p id="gev-voice-card-assistant" class="gev-voice-card-caption" data-role="assistant" hidden><span class="gev-voice-card-who">ARGUS</span><span id="gev-voice-card-assistant-text" class="gev-voice-card-text"></span></p>
         <ol id="gev-voice-card-plan" class="gev-voice-card-plan" aria-label="Plan" hidden></ol>
         <div id="gev-voice-card-result" class="gev-voice-card-result" hidden>
           <div id="gev-voice-card-result-title" class="gev-voice-card-result-title"></div>
@@ -52,6 +55,10 @@ export function createVoiceControl({ reset = false } = {}) {
             <summary>NOTES &amp; SOURCES</summary>
             <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"></ul>
           </details>
+        </div>
+        <div class="gev-voice-card-input-row">
+          <input id="gev-voice-card-input" type="text" placeholder="Type query / command (or speak)..." aria-label="Type assistant command" />
+          <button id="gev-voice-card-send" type="button" aria-label="Send query">SEND</button>
         </div>
         <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true"></div>
       </section>
@@ -91,5 +98,8 @@ export function createVoiceControl({ reset = false } = {}) {
     tierButton: root.querySelector('#gev-voice-tier'),
     costValue: root.querySelector('#gev-voice-cost-value'),
     card: root.querySelector('#gev-voice-card'),
+    copyButton: root.querySelector('#gev-voice-card-copy'),
+    cardInput: root.querySelector('#gev-voice-card-input'),
+    cardSend: root.querySelector('#gev-voice-card-send'),
   };
 }

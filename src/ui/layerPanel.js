@@ -5,6 +5,7 @@ export { layerFeedState } from '../data/feedState.js';
 import { GUIDANCE_STATUSES } from '../loadingFeedback.js';
 import { keySetupRequirement } from '../keySetupCore.mjs';
 import { createWeatherPanel } from './weatherPanel.js';
+import { createArgusPanel } from './argusPanel.js';
 const FEED_STATE_LABELS = Object.freeze({
   nominal: 'ON',
   loading: 'LOADING',
@@ -115,7 +116,11 @@ export class LayerPanel {
     subscribeRowControls,
     onHiddenRefresh = () => {},
     weatherClock,
+    manager,
+    viewer,
   }) {
+    this.manager = manager;
+    this.viewer = viewer || manager?.viewer;
     this.weatherClock = weatherClock;
     this.getAll = getLayers;
     this.isEnabled = isEnabled;
@@ -143,6 +148,43 @@ export class LayerPanel {
         container?.ownerDocument?.getElementById?.('weather-panel-body'),
       setLayerParams: this.setLayerParams,
     });
+    this._argusPanel?.destroy();
+    const argusBody = container?.ownerDocument?.getElementById?.('argus-panel-body');
+    if (argusBody) {
+      this._argusPanel = createArgusPanel({
+        container: argusBody,
+        viewer: this.viewer || this.manager?.viewer,
+        dataManager: this.manager,
+        onTrackSatellite: async (noradId) => {
+          if (!noradId) return;
+          try {
+            if (this.manager && !this.manager.isEnabled('satellites')) {
+              await this.manager.setEnabled('satellites', true, { origin: 'user' });
+            }
+            const satModule = this.manager?.layers?.get('satellites')?.module;
+            if (satModule && typeof satModule.trackById === 'function') {
+              satModule.trackById(noradId, { origin: 'user' });
+            }
+          } catch (err) {
+            console.warn('[ARGUS] onTrackSatellite error:', err);
+          }
+        },
+        onFlyToLocation: (lat, lon) => {
+          const v = this.viewer || this.manager?.viewer;
+          if (v && v.camera) {
+            import('cesium').then((m) => {
+              const Cesium = window.__CESIUM__ || m.default || m;
+              if (Cesium?.Cartesian3) {
+                v.camera.flyTo({
+                  destination: Cesium.Cartesian3.fromDegrees(lon, lat, 1800000),
+                  duration: 2.0,
+                });
+              }
+            });
+          }
+        },
+      });
+    }
     this._mountRecentImagery();
     this._renderToggles();
   }
@@ -182,6 +224,8 @@ export class LayerPanel {
     this._releaseBindings();
     this._weatherPanel?.destroy();
     this._weatherPanel = null;
+    this._argusPanel?.destroy();
+    this._argusPanel = null;
     this._recentImageryPanel?.destroy();
     this._recentImageryPanel = null;
     this._recentImageryFactory = null;

@@ -37,6 +37,26 @@ export function createSatellitesLayer({ services, source }) {
     {
       satelliteVisualsVisible: parts.controls.satelliteVisualsVisible,
       satelliteCatalogModeChanged: parts.controls.satelliteCatalogModeChanged,
+      trackById: (candidate, options = {}) => {
+        const noradId = parts.tracking._normalizeTrackedNorad(candidate);
+        if (!noradId) return false;
+        parts.tracking._cancelPendingTrackingRestore();
+        parts.tracking._trackSatellite(noradId, options);
+        return true;
+      },
+      trackSatellite: (candidate, options = {}) => {
+        const noradId = parts.tracking._normalizeTrackedNorad(candidate);
+        if (!noradId) return false;
+        parts.tracking._cancelPendingTrackingRestore();
+        parts.tracking._trackSatellite(noradId, options);
+        return true;
+      },
+      stopTracking: (options = {}) => {
+        parts.tracking._cancelPendingTrackingRestore();
+        parts.tracking._clearTracking(false, options);
+        return true;
+      },
+      setAirspaceIsolation: parts.controls.setAirspaceIsolation,
       createIssOverlayEntry: parts.labels.createIssOverlayEntry,
       orbitFrameModelMatrix: parts.orbits.orbitFrameModelMatrix,
       _setTrackedSatelliteRefreshStateForTest:

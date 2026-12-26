@@ -163,6 +163,7 @@
 #right-context-rail > #pp-toggles,
 #right-context-rail > #cctv-panel:not(.panel-floating),
 #right-context-rail > #street-level-panel:not(.panel-floating),
+#right-context-rail > #argus-panel,
 #right-context-rail > #weather-panel,
 #right-context-rail > #recent-imagery-panel,
 #right-context-rail > #global-context-panel {
@@ -178,12 +179,14 @@
 }
 #right-context-rail #cctv-panel:not(.panel-floating),
 #right-context-rail #street-level-panel:not(.panel-floating),
+#right-context-rail #argus-panel,
 #right-context-rail #weather-panel,
 #right-context-rail #recent-imagery-panel {
   width: 100%;
   max-height: 100%;
   pointer-events: auto;
 }
+#right-context-rail > #argus-panel,
 #right-context-rail > #weather-panel,
 /* Collapsed, it must stay hideable by the rail's exclusive layout. */
 #right-context-rail > #recent-imagery-panel:not(.collapsed) {
@@ -194,6 +197,7 @@
 }
 #right-context-rail #cctv-panel.collapsed:not(.panel-floating),
 #right-context-rail #street-level-panel.collapsed:not(.panel-floating),
+#right-context-rail #argus-panel.collapsed,
 #right-context-rail #weather-panel.collapsed,
 #right-context-rail #recent-imagery-panel.collapsed {
   width: var(--right-display-collapsed-width);
@@ -209,6 +213,7 @@
 #right-context-rail > #pp-toggles.collapsed .pp-header-row,
 #right-context-rail #cctv-panel.collapsed .cctv-panel-inner,
 #right-context-rail #street-level-panel.collapsed .street-level-panel-inner,
+#right-context-rail #argus-panel.collapsed .argus-panel-inner,
 #right-context-rail #weather-panel.collapsed .weather-panel-inner,
 #right-context-rail #recent-imagery-panel.collapsed .recent-imagery-panel-inner,
 #right-context-rail
@@ -221,10 +226,29 @@
 #right-context-rail #cctv-panel:not(.collapsed) .cctv-panel-inner,
 #right-context-rail
   #street-level-panel:not(.collapsed)
-  .street-level-panel-inner {
+  .street-level-panel-inner,
+#right-context-rail #argus-panel:not(.collapsed) .argus-panel-inner {
   max-height: 100%;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+#argus-panel.collapsed #argus-panel-body,
+#argus-panel[hidden] {
+  display: none !important;
+}
+#argus-panel-body {
+  min-height: 0;
+  max-height: calc(var(--right-stack-max-height, 65svh) - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(0, 212, 255, 0.46) transparent;
+}
+#argus-panel,
+#argus-panel .argus-panel-inner,
+#argus-panel-body,
+.argus-container,
+.argus-container * {
+  pointer-events: auto !important;
 }
 #right-context-rail .global-context-panel-inner {
   max-height: 100%;
@@ -275,6 +299,7 @@
   > #cctv-panel:not(.collapsed):not(.panel-floating),
 #right-context-rail.layout-focus
   > #street-level-panel:not(.collapsed):not(.panel-floating),
+#right-context-rail.layout-focus > #argus-panel:not(.collapsed),
 #right-context-rail.layout-focus > #weather-panel:not(.collapsed),
 #right-context-rail.layout-focus > #recent-imagery-panel:not(.collapsed),
 #right-context-rail.layout-focus > #global-context-panel:not(.collapsed) {
@@ -289,6 +314,9 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 212, 255, 0.4) transparent;
 }
+#right-context-rail.layout-focus
+  > #argus-panel:not(.collapsed)
+  .argus-panel-inner,
 #right-context-rail.layout-focus
   > #weather-panel:not(.collapsed)
   .weather-panel-inner,

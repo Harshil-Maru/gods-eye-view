@@ -21,3 +21,6 @@ qa-artifacts/
 3d-models/
 pinokio/ENVIRONMENT
 pinokio/.installed
+
+# Fine-tuning training data (auto-collected, large)
+.gev-finetune/

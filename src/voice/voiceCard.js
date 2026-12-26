@@ -5,12 +5,13 @@ import {
 } from './voiceCardPresentation.js';
 
 /** Hide an idle card this long after its last update. */
-export const VOICE_CARD_IDLE_MS = 14000;
+export const VOICE_CARD_IDLE_MS = 25000;
 
 const ELEMENT_IDS = Object.freeze({
   card: 'gev-voice-card',
   phase: 'gev-voice-card-phase',
   dismiss: 'gev-voice-card-dismiss',
+  copy: 'gev-voice-card-copy',
   user: 'gev-voice-card-user',
   userText: 'gev-voice-card-user-text',
   pointer: 'gev-voice-card-pointer',
@@ -27,6 +28,8 @@ const ELEMENT_IDS = Object.freeze({
   notes: 'gev-voice-card-notes',
   noteList: 'gev-voice-card-note-list',
   live: 'gev-voice-card-live',
+  input: 'gev-voice-card-input',
+  send: 'gev-voice-card-send',
 });
 
 function setText(element, text) {
@@ -86,6 +89,50 @@ export class VoiceCardControls {
     this.elements.dismiss?.addEventListener(
       'click',
       () => this.handle({ type: 'dismiss' }),
+      { signal: this.listeners.signal },
+    );
+    if (this.elements.copy) {
+      this.elements.copy.addEventListener(
+        'click',
+        async () => {
+          const text = this.elements.assistantText?.textContent;
+          if (text && navigator?.clipboard?.writeText) {
+            try {
+              await navigator.clipboard.writeText(text);
+              const original = this.elements.copy.textContent;
+              this.elements.copy.textContent = 'COPIED ✓';
+              setTimeout(() => {
+                if (this.elements.copy) this.elements.copy.textContent = original;
+              }, 1500);
+            } catch {
+              /* ignore clipboard rejection */
+            }
+          }
+        },
+        { signal: this.listeners.signal },
+      );
+    }
+    const sendQuery = () => {
+      const inputEl = this.elements.input;
+      const query = inputEl?.value?.trim();
+      if (query) {
+        inputEl.value = '';
+        if (typeof window !== 'undefined' && typeof window.__argusExecuteQuery === 'function') {
+          window.__argusExecuteQuery(query);
+        }
+      }
+    };
+    this.elements.send?.addEventListener('click', sendQuery, {
+      signal: this.listeners.signal,
+    });
+    this.elements.input?.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendQuery();
+        }
+      },
       { signal: this.listeners.signal },
     );
     this.render();

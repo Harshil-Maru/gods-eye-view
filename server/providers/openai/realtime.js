@@ -19,6 +19,31 @@ import {
   readCodexOAuthAccessToken,
   createCodexOAuthLogin,
 } from './codex-auth.js';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function getResolvedOpenAiKey() {
+  if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim()) {
+    return process.env.OPENAI_API_KEY.trim();
+  }
+  try {
+    for (const base of [process.cwd(), path.resolve(process.cwd(), '..')]) {
+      const p = path.join(base, '.env');
+      if (fs.existsSync(p)) {
+        const text = fs.readFileSync(p, 'utf8');
+        const match = text.match(/^\s*OPENAI_API_KEY\s*=\s*(.+)$/m);
+        if (match && match[1]) {
+          const clean = match[1].trim().replace(/^['"]|['"]$/g, '');
+          if (clean) {
+            process.env.OPENAI_API_KEY = clean;
+            return clean;
+          }
+        }
+      }
+    }
+  } catch {}
+  return process.env.OPENAI_API_KEY;
+}
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
@@ -131,7 +156,7 @@ function createRealtimeTokenHandler({
   annotationGuidance,
   endpoint = 'https://api.openai.com/v1/realtime/client_secrets',
   fetchImpl = (...args) => fetch(...args),
-  resolveApiKey = () => process.env.OPENAI_API_KEY,
+  resolveApiKey = () => getResolvedOpenAiKey(),
   resolveOAuthAccessToken = () => readCodexOAuthAccessToken(),
   environment = process.env,
   models = {},
