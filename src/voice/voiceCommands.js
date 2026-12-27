@@ -327,6 +327,47 @@ export function overpassSpeech(satellite, place, passes, now = new Date()) {
   return `Next pass of ${satellite} over ${place}: ${date} at ${time} IST, ${wait}. It climbs to ${Math.round(next.max_elevation_deg)} degrees and stays above 5 degrees for about ${Math.max(1, Math.round(next.duration_seconds / 60))} minutes.${more}`;
 }
 
+const SCAN_ORDER =
+  /^(?:please )?(?:(?:do|start|run) (?:a |an )?)?scan (?:(?:the )?(?:airspace|sky|skies) )?(?:(?:over|above|of|near|for) )?(?:the )?(.+?)(?: (?:airspace|now|please))*$/;
+const SCAN_QUESTION =
+  /\b(?:satellites?|objects?)\b.* (?:over|above) (?:the )?(.+?)(?: (?:right now|now|please|currently|today))*$/;
+const FLY_ORDER =
+  /^(?:please )?(?:fly|go|zoom(?: in)?|move|navigate|take me) (?:to|over) (?:the )?(.+?)(?: (?:now|please))*$/;
+const TRACK_ORDER =
+  /^(?:please )?(?:track|follow|locate|where is) (?:the )?(?:satellite )?(.+?)(?: (?:now|right now|please))*$/;
+
+/**
+ * What a sentence clearly asks for, for when the language model does not answer.
+ * @param {string} prompt
+ * @returns {{action: string, args: Object, speech?: string}|null} An answer for resolveVoiceCommand
+ */
+export function commandInText(prompt) {
+  const action = actionInText(prompt);
+  if (action) return { action, args: {} };
+
+  const words = plain(prompt);
+  const place = (words.match(SCAN_ORDER) || words.match(SCAN_QUESTION))?.[1];
+  // "When is a satellite over Delhi" is not about now
+  if (place && !/\b(?:when|next|pass|passes)\b/.test(words)) {
+    return { action: 'argus_scan', args: { location: place } };
+  }
+  const target = words.match(FLY_ORDER)?.[1];
+  if (target && !/\b(?:and|then|satellites?)\b/.test(target)) {
+    return flyTo(target);
+  }
+  const wanted = words.match(TRACK_ORDER)?.[1];
+  if (!wanted || /\b(?:and|then)\b/.test(wanted)) return null;
+  return findPlace(wanted)
+    ? flyTo(wanted)
+    : { action: 'track_entity', args: { name: wanted } };
+}
+
+const flyTo = (query) => ({
+  action: 'fly_to_location',
+  args: { query },
+  speech: `Flying to ${query}.`,
+});
+
 /** What a sentence clearly asks for, for when the language model chose nothing. */
 function actionInText(prompt) {
   const words = plain(prompt);

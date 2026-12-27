@@ -1,4 +1,9 @@
-import { argusClient, orbitCheckText, orbitGroupText } from '../services/argusClient.js';
+import {
+  argusClient,
+  escapeHtml,
+  orbitCheckText,
+  orbitGroupText,
+} from '../services/argusClient.js';
 import {
   ARGUS_OVERHEAD_LABELS,
   clearArgusLabels,
@@ -10,6 +15,9 @@ import {
  * @module argusPanel
  * @description UI controller for the ARGUS Satellite Intelligence panel in the right rail.
  */
+
+// How often the position of the shown satellite is asked for again
+const REFRESH_MS = 15_000;
 
 export function createArgusPanel({
   container,
@@ -195,6 +203,11 @@ export function createArgusPanel({
   refreshWeather();
   const weatherInterval = setInterval(refreshWeather, 60_000);
 
+  function showPosition(summary) {
+    satAltEl.textContent = summary.altitude_km ? `${summary.altitude_km.toFixed(0)} km` : 'N/A';
+    satVelEl.textContent = summary.velocity_km_s ? `${summary.velocity_km_s.toFixed(2)} km/s` : 'N/A';
+  }
+
   // Update target display
   function updateTarget(summary) {
     if (!summary || destroyed) return;
@@ -209,8 +222,7 @@ export function createArgusPanel({
     satIdsEl.textContent = `NORAD: ${summary.norad_id} · ${summary.cospar_id || 'N/A'}`;
     satTagEl.textContent = summary.orbit_class || 'NO DATA';
 
-    satAltEl.textContent = summary.altitude_km ? `${summary.altitude_km.toFixed(0)} km` : 'N/A';
-    satVelEl.textContent = summary.velocity_km_s ? `${summary.velocity_km_s.toFixed(2)} km/s` : 'N/A';
+    showPosition(summary);
     satMassEl.textContent = summary.mass_kg ? `${Math.round(summary.mass_kg).toLocaleString()} kg` : 'N/A';
     satCountryEl.textContent = summary.country || 'N/A';
 
@@ -235,6 +247,18 @@ export function createArgusPanel({
       satTagEl.style.border = '1px solid rgba(34, 197, 94, 0.4)';
     }
 
+    const hasReentered = summary.status === 'Decayed';
+    if (hasReentered) {
+      const day = summary.decay_date ? ` on ${summary.decay_date}` : '';
+      satTagEl.textContent = 'RE-ENTERED';
+      satTagEl.style.background = 'rgba(250, 204, 21, 0.15)';
+      satTagEl.style.color = '#facc15';
+      satTagEl.style.border = '1px solid rgba(250, 204, 21, 0.4)';
+      anomStatusEl.textContent = 'NOT IN ORBIT';
+      anomStatusEl.style.color = '#facc15';
+      anomExplanationEl.textContent = `This object re-entered the atmosphere${day}. It is no longer in space.`;
+    }
+
     groupStatusEl.textContent = orbitGroupText(summary);
     groupStatusEl.style.color = summary.orbit_group_size ? '#f1f5f9' : '#94a3b8';
     groupExplanationEl.textContent =
@@ -256,19 +280,30 @@ export function createArgusPanel({
   let latestRequest = 0;
   async function loadSatellite(noradId) {
     const request = ++latestRequest;
-    const summary = await argusClient.getSummary(noradId);
+    const { summary, error } = await argusClient.loadSummary(noradId);
     // A slow answer must not replace the satellite that was chosen after it
     if (destroyed || request !== latestRequest) return;
     // Without a summary, clear the card instead of leaving the previous satellite's data.
     updateTarget(
       summary ?? {
         norad_id: noradId,
-        anomaly_explanation: 'ARGUS sent no data for this object.',
-        orbit_group_explanation: 'ARGUS sent no data for this object.',
+        anomaly_explanation: error,
+        orbit_group_explanation: error,
       },
     );
   }
   loadSatellite(25544);
+
+  // Only the position changes. The report and what the user types stay as they are.
+  async function refreshPosition() {
+    if (doc?.hidden || !satAltEl || currentSummary?.altitude_km == null) return;
+    const request = latestRequest;
+    const { summary } = await argusClient.loadSummary(activeSatelliteId);
+    if (destroyed || request !== latestRequest) return;
+    // Without a new answer the old position is wrong, so it is not shown any longer
+    showPosition(summary ?? {});
+  }
+  const positionInterval = setInterval(refreshPosition, REFRESH_MS);
 
   // Allow clicking anywhere on the header when collapsed to expand
   const panel = container.closest?.('#argus-panel');
@@ -490,11 +525,11 @@ export function createArgusPanel({
         const displayName = satObj?.name || `NORAD ${nid}`;
         const altStr = satObj?.altitude_km ? `${Math.round(satObj.altitude_km)}km` : '';
         return `
-          <div class="argus-poi-item" data-norad="${nid}" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin: 3px 0; background: rgba(15, 23, 42, 0.7); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.15); pointer-events: auto; cursor: pointer;">
-            <span style="color: #67e8f9; font-weight: 600; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px;" title="${displayName}">
-              ${displayName} ${altStr ? `<small style="color: #94a3b8; font-weight: 400;">(${altStr})</small>` : ''}
+          <div class="argus-poi-item" data-norad="${escapeHtml(nid)}" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin: 3px 0; background: rgba(15, 23, 42, 0.7); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.15); pointer-events: auto; cursor: pointer;">
+            <span style="color: #67e8f9; font-weight: 600; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px;" title="${escapeHtml(displayName)}">
+              ${escapeHtml(displayName)} ${altStr ? `<small style="color: #94a3b8; font-weight: 400;">(${altStr})</small>` : ''}
             </span>
-            <button type="button" class="argus-poi-track-btn" data-norad="${nid}" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 2px 8px; cursor: pointer; font-weight: 600; pointer-events: auto;">TRACK</button>
+            <button type="button" class="argus-poi-track-btn" data-norad="${escapeHtml(nid)}" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 2px 8px; cursor: pointer; font-weight: 600; pointer-events: auto;">TRACK</button>
           </div>
         `;
       }).join('');
@@ -617,6 +652,7 @@ export function createArgusPanel({
     destroy() {
       destroyed = true;
       clearInterval(weatherInterval);
+      clearInterval(positionInterval);
       window.removeEventListener('gev:satellite-tracked', onTrackHandler);
       window.removeEventListener('argus:satellite-selected', onTrackHandler);
     },

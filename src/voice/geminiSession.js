@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { argusClient } from '../services/argusClient.js';
+import { argusClient, escapeHtml } from '../services/argusClient.js';
 import { positionSpeech, scanPlace, scanSpeech } from './voiceCommands.js';
 import {
   ARGUS_CORRIDOR_LABELS,
@@ -390,9 +390,9 @@ export function createGeminiVoiceSession({
               `;
 
               const itemsHtml = satsFound.slice(0, 8).map((sat) => `
-                <div class="argus-poi-item" data-norad="${sat.norad_id}" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin: 3px 0; background: rgba(15, 23, 42, 0.7); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.15); pointer-events: auto;">
-                  <span style="color: #67e8f9; font-weight: 600;">${sat.name || 'NORAD ' + sat.norad_id}</span>
-                  <button type="button" class="argus-poi-track-btn" data-norad="${sat.norad_id}" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 2px 8px; cursor: pointer; font-weight: 600; pointer-events: auto;">TRACK</button>
+                <div class="argus-poi-item" data-norad="${escapeHtml(sat.norad_id)}" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin: 3px 0; background: rgba(15, 23, 42, 0.7); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.15); pointer-events: auto;">
+                  <span style="color: #67e8f9; font-weight: 600;">${escapeHtml(sat.name || `NORAD ${sat.norad_id}`)}</span>
+                  <button type="button" class="argus-poi-track-btn" data-norad="${escapeHtml(sat.norad_id)}" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 2px 8px; cursor: pointer; font-weight: 600; pointer-events: auto;">TRACK</button>
                 </div>
               `).join('');
 

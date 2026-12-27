@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  commandInText,
   findPlace,
   greatCircleRoute,
   layerInText,
@@ -322,4 +323,46 @@ test('a scan counts what is in range, not everything N2YO sent', () => {
     'Scan of Paris: 3 objects are within 800 kilometers of this place now, debris included.',
   );
   assert.match(scanSpeech('Paris', { norad_ids: [] }), /no objects are over/);
+});
+
+test('clear commands work without the language model', () => {
+  const cases = [
+    ['Scan Delhi', 'argus_scan', { location: 'delhi' }],
+    ['scan the airspace over Ladakh now', 'argus_scan', { location: 'ladakh' }],
+    [
+      'Which satellites are over Tokyo right now?',
+      'argus_scan',
+      { location: 'tokyo' },
+    ],
+    ['Fly to New York', 'fly_to_location', { query: 'new york' }],
+    ['please take me to the Eiffel Tower', 'fly_to_location', { query: 'eiffel tower' }],
+    ['Where is Paris?', 'fly_to_location', { query: 'paris' }],
+    ['Track Cartosat-3', 'track_entity', { name: 'cartosat 3' }],
+    ['Where is the ISS?', 'track_entity', {}],
+    ['Turn on the ships layer', 'set_layer_visibility', {}],
+  ];
+  for (const [prompt, action, args] of cases) {
+    const command = commandInText(prompt);
+    assert.equal(command?.action, action, prompt);
+    assert.deepEqual(command.args, args, prompt);
+    assert.equal(resolve(prompt, command).action, action, prompt);
+  }
+});
+
+test('an unclear sentence is not turned into a command', () => {
+  for (const prompt of [
+    'What do you think about satellites?',
+    'How are you?',
+    'Fly to Paris and then show the satellites',
+    'When is the next satellite over Delhi?',
+    'Track the ISS mission history and then explain it',
+  ]) {
+    const command = commandInText(prompt);
+    assert.ok(
+      command === null || command.action === 'track_entity',
+      `${prompt}: ${JSON.stringify(command)}`,
+    );
+  }
+  assert.equal(commandInText('Fly to Paris and then show the satellites'), null);
+  assert.equal(commandInText('How are you?'), null);
 });

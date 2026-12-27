@@ -3,7 +3,10 @@
  * @description Frontend API client connecting ARGUS UI to the ARGUS Satellite Intelligence backend.
  */
 
-const SUMMARY_CACHE = new Map();
+// Several parts of the page ask for the same satellite at once. The answer contains its
+// position, so it is not kept longer than that takes.
+const SUMMARY_CACHE_MS = 5_000;
+const summaries = new Map(); // NORAD number -> { time, answer }
 const WEATHER_CACHE_TTL_MS = 60_000;
 let lastWeather = null;
 let lastWeatherTime = 0;
@@ -17,6 +20,19 @@ export function orbitCheckText(summary) {
   if (typeof summary.is_anomaly !== 'boolean') return 'NO DATA';
   const result = summary.is_anomaly ? 'UNUSUAL ORBIT' : 'NORMAL';
   return summary.anomaly_weak_check ? `${result} (WEAK CHECK)` : result;
+}
+
+/**
+ * Text from a data source, made safe to be part of HTML. A manipulated satellite name
+ * could otherwise run code in the page.
+ * @param {*} text
+ * @returns {string}
+ */
+export function escapeHtml(text) {
+  return String(text ?? '').replace(
+    /[&<>"']/g,
+    (character) => `&#${character.charCodeAt(0)};`,
+  );
 }
 
 /**
@@ -59,7 +75,10 @@ async function ask(path, seconds) {
   }
   if (!res.ok || !data) {
     const reason = typeof data?.detail === 'string' ? data.detail : data?.error;
-    throw new Error(reason || `ARGUS answered with an error (${res.status}).`);
+    throw Object.assign(
+      new Error(reason || `ARGUS answered with an error (${res.status}).`),
+      { data },
+    );
   }
   return data;
 }
@@ -78,7 +97,12 @@ async function discover(path) {
       : data;
   } catch (err) {
     console.error(`[ARGUS] ${path} failed:`, err);
-    return { success: false, error: err.message, satellites: [] };
+    return {
+      satellites: [],
+      ...err.data,
+      success: false,
+      error: err.message,
+    };
   }
 }
 
@@ -89,28 +113,38 @@ export const argusClient = {
    * @returns {Promise<Object|null>}
    */
   async getSummary(noradId) {
+    return (await argusClient.loadSummary(noradId)).summary ?? null;
+  },
+
+  /**
+   * Like getSummary, but says why there is no summary.
+   * @param {number|string} noradId
+   * @returns {Promise<{summary?: Object, error?: string}>}
+   */
+  loadSummary(noradId) {
     const id = Number(noradId);
-    if (!Number.isFinite(id) || id <= 0) return null;
-
-    if (SUMMARY_CACHE.has(id)) {
-      return SUMMARY_CACHE.get(id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return Promise.resolve({ error: 'This is not a NORAD number.' });
     }
+    const known = summaries.get(id);
+    if (known && Date.now() - known.time < SUMMARY_CACHE_MS)
+      return known.answer;
 
-    try {
-      const res = await fetch(`/api/argus/satellite/${id}/summary`, {
-        signal: AbortSignal.timeout(60000),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data && !data.error) {
-        SUMMARY_CACHE.set(id, data);
-        return data;
-      }
-      return null;
-    } catch (err) {
-      console.warn(`[ARGUS] Summary fetch for NORAD ${id} failed:`, err);
-      return null;
-    }
+    const answer = ask(`satellite/${id}/summary`, 60).then(
+      (summary) => ({ summary }),
+      (err) => {
+        console.warn(`[ARGUS] Summary for NORAD ${id} failed:`, err);
+        summaries.delete(id);
+        return { error: err.message };
+      },
+    );
+    // A slow answer is new when it arrives, not when it was asked for
+    const entry = { time: Infinity, answer };
+    summaries.set(id, entry);
+    answer.then(() => {
+      entry.time = Date.now();
+    });
+    return answer;
   },
 
   /**

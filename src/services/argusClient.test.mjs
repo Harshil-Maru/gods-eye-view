@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { argusClient } from './argusClient.js';
+import { argusClient, escapeHtml } from './argusClient.js';
 
 function answer(t, status, body) {
   t.mock.method(console, 'error', () => {});
@@ -71,4 +71,45 @@ test('scans and reports get the time they need', async (t) => {
 test('a missing report comes with the reason', async (t) => {
   answer(t, 500, { detail: 'no orbit' });
   assert.deepEqual(await argusClient.getReport(1), { error: 'no orbit' });
+});
+
+test('a refused search keeps what ARGUS said about it', async (t) => {
+  // The voice scans the place on the map if ARGUS does not know its name
+  answer(t, 404, { success: false, error: 'No place', method: 'above' });
+  const result = await argusClient.discoverStrategicLocation('atlantis');
+  assert.equal(result.success, false);
+  assert.equal(result.method, 'above');
+  assert.equal(result.error, 'No place');
+});
+
+test('a summary is asked for again after a few seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  answer(t, 200, { norad_id: 7001 });
+  const [one, two] = await Promise.all([
+    argusClient.getSummary(7001),
+    argusClient.getSummary(7001),
+  ]);
+  assert.deepEqual([one, two], [{ norad_id: 7001 }, { norad_id: 7001 }]);
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+  t.mock.timers.tick(10_000);
+  await argusClient.getSummary(7001);
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
+});
+
+test('a missing summary comes with the reason and is asked for again', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  answer(t, 404, { detail: 'No satellite has the NORAD number 7002.' });
+  assert.deepEqual(await argusClient.loadSummary(7002), {
+    error: 'No satellite has the NORAD number 7002.',
+  });
+  assert.equal(await argusClient.getSummary(7002), null);
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
+});
+
+test('a name cannot bring its own HTML', () => {
+  assert.equal(
+    escapeHtml(`<img src=x onerror="a('b')">&`),
+    '&#60;img src=x onerror=&#34;a(&#39;b&#39;)&#34;&#62;&#38;',
+  );
+  assert.equal(escapeHtml(null), '');
 });

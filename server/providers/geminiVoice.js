@@ -11,7 +11,9 @@ import {
   degreesLong,
 } from 'satellite.js';
 import { tleCatalogNumber } from '../../src/sources/tle.js';
+import { firstAnswer } from '../../src/voice/firstAnswer.js';
 import {
+  commandInText,
   overpassSpeech,
   pickSatellite,
   resolveVoiceCommand,
@@ -250,47 +252,47 @@ export function geminiVoiceProxy() {
           'gemini-flash-lite-latest',
         ];
 
-        let geminiData = null;
-        let lastStatus = 500;
-        let lastErrText = '';
-        let usedModel = 'unknown';
-
-        for (const model of candidateModels) {
-          try {
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-            const geminiRes = await fetch(endpoint, {
+        const askGemini = async (model, signal) => {
+          const geminiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+            {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              signal: AbortSignal.timeout(10000),
+              signal,
               body: JSON.stringify({
                 contents: [{ parts: [{ text: prompt }] }],
                 systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTIONS }] },
                 generationConfig: { responseMimeType: 'application/json' },
               }),
-            });
+            },
+          );
+          if (geminiRes.ok) return geminiRes.json();
+          const text = (await geminiRes.text()).slice(0, 200);
+          console.warn(`[GeminiVoice] ${model} returned ${geminiRes.status}: ${text}`);
+          throw new Error(`Gemini answered with an error (${geminiRes.status}).`);
+        };
 
-            if (geminiRes.ok) {
-              geminiData = await geminiRes.json();
-              usedModel = model;
-              break;
-            } else {
-              lastStatus = geminiRes.status;
-              lastErrText = await geminiRes.text();
-              console.warn(`[GeminiVoice] Model ${model} returned ${geminiRes.status}:`, lastErrText);
-            }
-          } catch (callErr) {
-            console.warn(`[GeminiVoice] Model ${model} failed:`, callErr.message);
+        let geminiData = null;
+        let usedModel = 'none';
+        let command = null;
+        try {
+          ({ answer: geminiData, model: usedModel } = await firstAnswer(
+            candidateModels,
+            askGemini,
+          ));
+        } catch (err) {
+          console.warn('[GeminiVoice]', err.message);
+          // A clear command does not need the language model
+          command = commandInText(prompt);
+          if (!command) {
+            res.statusCode = 503;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({
+              error: err.message,
+              speech: 'The language service is busy, so I can only follow clear commands now, for example: scan Delhi, track the ISS, or fly to London.',
+            }));
+            return;
           }
-        }
-
-        if (!geminiData) {
-          res.statusCode = lastStatus;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({
-            error: `Gemini API returned ${lastStatus}: ${lastErrText.slice(0, 100)}`,
-            speech: 'Unable to reach Gemini voice service at this moment.',
-          }));
-          return;
         }
 
         const responseText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
@@ -301,6 +303,7 @@ export function geminiVoiceProxy() {
         } catch {
           result = {};
         }
+        if (command) result = command;
         if (!result || typeof result !== 'object') result = {};
 
         // Snapshot Gemini's raw parsed output BEFORE post-processing modifies it
@@ -329,7 +332,7 @@ export function geminiVoiceProxy() {
         }
 
         // ── Fine-tuning data collection ──
-        const sampleId = logTrainingSample({
+        const sampleId = geminiData && logTrainingSample({
           prompt,
           geminiRawText: responseText,
           geminiParsed: geminiParsedSnapshot,

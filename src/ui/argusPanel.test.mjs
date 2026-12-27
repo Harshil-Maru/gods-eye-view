@@ -18,6 +18,7 @@ function fakeContainer() {
           addEventListener(type, listener) {
             this.listeners[type] = listener;
           },
+          querySelectorAll: () => [],
           querySelector: (inner) => api.querySelector(`${selector} ${inner}`),
         });
       }
@@ -31,7 +32,9 @@ function fakeContainer() {
 async function panelFor(t, summary) {
   const { window } = globalThis;
   globalThis.window = new EventTarget();
-  t.mock.method(argusClient, 'getSummary', async () => summary);
+  t.mock.method(argusClient, 'loadSummary', async () =>
+    summary ? { summary } : { error: 'No satellite has this number.' },
+  );
   t.mock.method(argusClient, 'getSpaceWeather', async () => null);
   const container = fakeContainer();
   const panel = createArgusPanel({ container });
@@ -208,7 +211,7 @@ test('a slow answer does not replace the satellite chosen after it', async (t) =
   t.mock.method(argusClient, 'getSpaceWeather', async () => null);
   t.mock.method(
     argusClient,
-    'getSummary',
+    'loadSummary',
     (id) => new Promise((resolve) => answers.set(id, resolve)),
   );
   t.mock.method(
@@ -226,9 +229,9 @@ test('a slow answer does not replace the satellite chosen after it', async (t) =
   const settle = () => new Promise((resolve) => setImmediate(resolve));
 
   panel.loadSatellite(48274);
-  answers.get(48274)({ norad_id: 48274, name: 'CSS' });
+  answers.get(48274)({ summary: { norad_id: 48274, name: 'CSS' } });
   await settle();
-  answers.get(25544)({ norad_id: 25544, name: 'ISS' });
+  answers.get(25544)({ summary: { norad_id: 25544, name: 'ISS' } });
   await settle();
   assert.equal(element('#argus-sat-name').textContent, 'CSS');
 
@@ -237,4 +240,65 @@ test('a slow answer does not replace the satellite chosen after it', async (t) =
   answers.get('report')({ report: 'About the CSS' });
   await settle();
   assert.notEqual(element('#argus-report-body').textContent, 'About the CSS');
+});
+
+test('an unknown satellite shows why there is no data', async (t) => {
+  const element = await panelFor(t, null);
+  assert.equal(
+    element('#argus-anomaly-explanation').textContent,
+    'No satellite has this number.',
+  );
+});
+
+test('a satellite that re-entered is not shown as one in orbit', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 43053,
+    name: 'LEMUR 2 DUNLOP',
+    status: 'Decayed',
+    decay_date: '2023-04-11',
+    confidence_score: 1,
+  });
+  assert.equal(element('#argus-sat-tag').textContent, 'RE-ENTERED');
+  assert.equal(element('#argus-anomaly-status').textContent, 'NOT IN ORBIT');
+  assert.match(
+    element('#argus-anomaly-explanation').textContent,
+    /re-entered the atmosphere on 2023-04-11/,
+  );
+});
+
+test('the position is refreshed, and removed when ARGUS stops answering', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const iss = { norad_id: 25544, altitude_km: 420, velocity_km_s: 7.66 };
+  const element = await panelFor(t, iss);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  assert.equal(element('#argus-sat-alt').textContent, '420 km');
+
+  element('#argus-report-body').textContent = 'The report';
+  element('#argus-search-input').value = '487'; // being typed
+  t.mock.method(argusClient, 'loadSummary', async () => ({
+    summary: { ...iss, altitude_km: 425 },
+  }));
+  t.mock.timers.tick(15_000);
+  await settle();
+  assert.equal(element('#argus-sat-alt').textContent, '425 km');
+  assert.equal(element('#argus-report-body').textContent, 'The report');
+  assert.equal(element('#argus-search-input').value, '487');
+
+  t.mock.method(argusClient, 'loadSummary', async () => ({ error: 'down' }));
+  t.mock.timers.tick(15_000);
+  await settle();
+  assert.equal(element('#argus-sat-alt').textContent, 'N/A');
+});
+
+test('a manipulated satellite name does not become part of the page', async (t) => {
+  const element = await panelFor(t, { norad_id: 25544 });
+  t.mock.method(argusClient, 'discoverStrategicLocation', async () => ({
+    success: true,
+    norad_ids: [1],
+    satellites: [{ norad_id: 1, name: '<img src=x onerror=alert(1)>' }],
+  }));
+  await element('#argus-scan-btn').listeners.click();
+  const html = element('#argus-poi-results').innerHTML;
+  assert.match(html, /&#60;img src=x/);
+  assert.ok(!html.includes('<img'));
 });
