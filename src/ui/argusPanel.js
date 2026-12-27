@@ -204,7 +204,7 @@ export function createArgusPanel({
 
     satNameEl.textContent = summary.name || `SAT-${summary.norad_id}`;
     satIdsEl.textContent = `NORAD: ${summary.norad_id} · ${summary.cospar_id || 'N/A'}`;
-    satTagEl.textContent = summary.predicted_category || summary.orbit_class || 'NO DATA';
+    satTagEl.textContent = summary.orbit_class || 'NO DATA';
 
     satAltEl.textContent = summary.altitude_km ? `${summary.altitude_km.toFixed(0)} km` : 'N/A';
     satVelEl.textContent = summary.velocity_km_s ? `${summary.velocity_km_s.toFixed(2)} km/s` : 'N/A';
