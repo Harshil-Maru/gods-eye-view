@@ -245,102 +245,105 @@ export function getStats() {
  *   GET  /api/finetune/samples?limit=50         - Browse recent samples
  */
 export function finetuneApiPlugin() {
+  const installMiddleware = (server) => {
+    // ── Stats ──
+    server.middlewares.use('/api/finetune/stats', (req, res) => {
+      if (req.method !== 'GET') {
+        res.statusCode = 405;
+        res.end(JSON.stringify({ error: 'GET only' }));
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ ok: true, ...getStats() }));
+    });
+
+    // ── Export ──
+    server.middlewares.use('/api/finetune/export', (req, res) => {
+      if (req.method !== 'GET') {
+        res.statusCode = 405;
+        res.end(JSON.stringify({ error: 'GET only' }));
+        return;
+      }
+      const url = new URL(req.url, 'http://localhost');
+      const format = url.searchParams.get('format') || 'jsonl';
+      const action = url.searchParams.get('action') || null;
+      const limit = url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : null;
+      const withFeedbackOnly = url.searchParams.get('feedback') === 'true';
+
+      const data = exportSamples({ format, action, limit, withFeedbackOnly });
+
+      res.statusCode = 200;
+      if (format === 'jsonl') {
+        res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="gev-voice-finetune.jsonl"');
+        res.end(data.samples.map((s) => JSON.stringify(s)).join('\n') + '\n');
+      } else {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="gev-voice-finetune-${format}.json"`);
+        res.end(JSON.stringify(data, null, 2));
+      }
+    });
+
+    // ── Feedback ──
+    server.middlewares.use('/api/finetune/feedback', async (req, res) => {
+      if (req.method !== 'POST') {
+        res.statusCode = 405;
+        res.end(JSON.stringify({ error: 'POST only' }));
+        return;
+      }
+
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'Invalid JSON' }));
+        return;
+      }
+
+      const { sampleId, rating, correctedAction, correctedArgs, correctedSpeech, notes } = body;
+      if (!sampleId) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'sampleId is required' }));
+        return;
+      }
+
+      const ok = attachFeedback(sampleId, {
+        rating: rating ?? null,               // 1-5 star or thumbs up/down
+        correctedAction: correctedAction ?? null,
+        correctedArgs: correctedArgs ?? null,
+        correctedSpeech: correctedSpeech ?? null,
+        notes: notes ?? null,
+      });
+
+      res.statusCode = ok ? 200 : 404;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ ok, sampleId }));
+    });
+
+    // ── Browse recent samples ──
+    server.middlewares.use('/api/finetune/samples', (req, res) => {
+      if (req.method !== 'GET') {
+        res.statusCode = 405;
+        res.end(JSON.stringify({ error: 'GET only' }));
+        return;
+      }
+      const url = new URL(req.url, 'http://localhost');
+      const limit = Number(url.searchParams.get('limit') || 50);
+      const data = exportSamples({ limit });
+
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ ok: true, ...data }));
+    });
+  };
+
   return {
     name: 'finetune-data-api',
-    configureServer(server) {
-      // ── Stats ──
-      server.middlewares.use('/api/finetune/stats', (req, res) => {
-        if (req.method !== 'GET') {
-          res.statusCode = 405;
-          res.end(JSON.stringify({ error: 'GET only' }));
-          return;
-        }
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ ok: true, ...getStats() }));
-      });
-
-      // ── Export ──
-      server.middlewares.use('/api/finetune/export', (req, res) => {
-        if (req.method !== 'GET') {
-          res.statusCode = 405;
-          res.end(JSON.stringify({ error: 'GET only' }));
-          return;
-        }
-        const url = new URL(req.url, 'http://localhost');
-        const format = url.searchParams.get('format') || 'jsonl';
-        const action = url.searchParams.get('action') || null;
-        const limit = url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : null;
-        const withFeedbackOnly = url.searchParams.get('feedback') === 'true';
-
-        const data = exportSamples({ format, action, limit, withFeedbackOnly });
-
-        res.statusCode = 200;
-        if (format === 'jsonl') {
-          res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-          res.setHeader('Content-Disposition', 'attachment; filename="gev-voice-finetune.jsonl"');
-          res.end(data.samples.map((s) => JSON.stringify(s)).join('\n') + '\n');
-        } else {
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Content-Disposition', `attachment; filename="gev-voice-finetune-${format}.json"`);
-          res.end(JSON.stringify(data, null, 2));
-        }
-      });
-
-      // ── Feedback ──
-      server.middlewares.use('/api/finetune/feedback', async (req, res) => {
-        if (req.method !== 'POST') {
-          res.statusCode = 405;
-          res.end(JSON.stringify({ error: 'POST only' }));
-          return;
-        }
-
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
-        let body;
-        try {
-          body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        } catch {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'Invalid JSON' }));
-          return;
-        }
-
-        const { sampleId, rating, correctedAction, correctedArgs, correctedSpeech, notes } = body;
-        if (!sampleId) {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'sampleId is required' }));
-          return;
-        }
-
-        const ok = attachFeedback(sampleId, {
-          rating: rating ?? null,               // 1-5 star or thumbs up/down
-          correctedAction: correctedAction ?? null,
-          correctedArgs: correctedArgs ?? null,
-          correctedSpeech: correctedSpeech ?? null,
-          notes: notes ?? null,
-        });
-
-        res.statusCode = ok ? 200 : 404;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ ok, sampleId }));
-      });
-
-      // ── Browse recent samples ──
-      server.middlewares.use('/api/finetune/samples', (req, res) => {
-        if (req.method !== 'GET') {
-          res.statusCode = 405;
-          res.end(JSON.stringify({ error: 'GET only' }));
-          return;
-        }
-        const url = new URL(req.url, 'http://localhost');
-        const limit = Number(url.searchParams.get('limit') || 50);
-        const data = exportSamples({ limit });
-
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ ok: true, ...data }));
-      });
-    },
+    configureServer: installMiddleware,
+    configurePreviewServer: installMiddleware,
   };
 }

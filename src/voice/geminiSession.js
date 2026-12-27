@@ -1,5 +1,13 @@
 import * as Cesium from 'cesium';
 import { argusClient } from '../services/argusClient.js';
+import {
+  ARGUS_CORRIDOR_LABELS,
+  ARGUS_OVERHEAD_LABELS,
+  ARGUS_OVERPASS_LABELS,
+  clearArgusLabels,
+  overheadLabel,
+  showArgusLabels,
+} from '../overlays/argusLabels.js';
 
 const AIRPORT_COORDINATES = {
   delhi: { name: 'New Delhi (DEL)', iata: 'DEL', lat: 28.5562, lon: 77.1000 },
@@ -535,6 +543,7 @@ export function createGeminiVoiceSession({
                 if (ent._argusRadarEntity) toRemove.push(ent);
               });
               toRemove.forEach((ent) => cesViewer.entities.remove(ent));
+              clearArgusLabels(ARGUS_OVERHEAD_LABELS);
 
               const centerLat = scanRes?.location?.latitude ?? (satsFound[0]?.latitude ?? 28.6139);
               const centerLon = scanRes?.location?.longitude ?? (satsFound[0]?.longitude ?? 77.2090);
@@ -556,11 +565,13 @@ export function createGeminiVoiceSession({
 
               // Add visual flags/pins in space for top overhead satellites (up to 25)
               const topSats = satsFound.slice(0, 25);
+              const satLabels = [];
               for (const sat of topSats) {
                 if (Number.isFinite(sat.latitude) && Number.isFinite(sat.longitude)) {
                   const satAltM = (sat.altitude_km || 500) * 1000;
                   const satPos = Cesium.Cartesian3.fromDegrees(sat.longitude, sat.latitude, satAltM);
                   const isPrime = primeSat && sat.norad_id === primeSat.norad_id;
+                  satLabels.push(overheadLabel(sat, satPos, isPrime));
                   cesViewer.entities.add({
                     name: `Overhead: ${sat.name || sat.norad_id}`,
                     position: satPos,
@@ -571,19 +582,6 @@ export function createGeminiVoiceSession({
                         : Cesium.Color.fromCssColorString('#38bdf8'),
                       outlineColor: Cesium.Color.WHITE,
                       outlineWidth: 2,
-                      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: {
-                      text: `🛰️ ${sat.name || 'SAT-' + sat.norad_id} [${Math.round(sat.altitude_km || 500)}km]`,
-                      font: isPrime ? 'bold 12px monospace' : '10px monospace',
-                      fillColor: isPrime
-                        ? Cesium.Color.fromCssColorString('#fde047')
-                        : Cesium.Color.fromCssColorString('#67e8f9'),
-                      outlineColor: Cesium.Color.BLACK,
-                      outlineWidth: 3,
-                      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-                      verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                      pixelOffset: new Cesium.Cartesian2(0, -10),
                       disableDepthTestDistance: Number.POSITIVE_INFINITY,
                     },
                     polyline: {
@@ -603,6 +601,7 @@ export function createGeminiVoiceSession({
                   });
                 }
               }
+              showArgusLabels(ARGUS_OVERHEAD_LABELS, satLabels);
             }
 
             // 7. Track the prime / top overhead satellite on the 3D globe!
@@ -652,6 +651,7 @@ export function createGeminiVoiceSession({
                 if (ent._argusRadarEntity) toRemove.push(ent);
               });
               toRemove.forEach((ent) => cesViewer.entities.remove(ent));
+              clearArgusLabels(ARGUS_OVERHEAD_LABELS);
             }
 
             // Update UI isolation status indicator if present
@@ -1041,17 +1041,6 @@ export function createGeminiVoiceSession({
                   outlineWidth: 2,
                   disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 },
-                label: {
-                  text: `🛫 ${origEntry.iata} · ${origEntry.name}`,
-                  font: 'bold 12px monospace',
-                  fillColor: Cesium.Color.fromCssColorString('#38bdf8'),
-                  outlineColor: Cesium.Color.BLACK,
-                  outlineWidth: 3,
-                  style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-                  verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                  pixelOffset: new Cesium.Cartesian2(0, -12),
-                  disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                },
                 _flightCorridorEntity: true,
               });
 
@@ -1064,17 +1053,6 @@ export function createGeminiVoiceSession({
                   color: Cesium.Color.fromCssColorString('#4ade80'),
                   outlineColor: Cesium.Color.WHITE,
                   outlineWidth: 2,
-                  disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                },
-                label: {
-                  text: `🛬 ${destEntry.iata} · ${destEntry.name}`,
-                  font: 'bold 12px monospace',
-                  fillColor: Cesium.Color.fromCssColorString('#4ade80'),
-                  outlineColor: Cesium.Color.BLACK,
-                  outlineWidth: 3,
-                  style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-                  verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                  pixelOffset: new Cesium.Cartesian2(0, -12),
                   disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 },
                 _flightCorridorEntity: true,
@@ -1108,7 +1086,26 @@ export function createGeminiVoiceSession({
                 _flightCorridorEntity: true,
               });
 
-              // 4e. Midpoint Airway Waypoint & HUD Label
+              showArgusLabels(ARGUS_CORRIDOR_LABELS, [
+                {
+                  position: Cesium.Cartesian3.fromDegrees(origLon, origLat, 0),
+                  title: `${origEntry.iata} · ${origEntry.name}`,
+                  accent: '#38bdf8',
+                },
+                {
+                  position: Cesium.Cartesian3.fromDegrees(destLon, destLat, 0),
+                  title: `${destEntry.iata} · ${destEntry.name}`,
+                  accent: '#4ade80',
+                },
+                {
+                  position: Cesium.Cartesian3.fromDegrees(midLon, midLat, 10668),
+                  title: 'AIRWAY CORRIDOR · FL350',
+                  details: [`${distanceKm} km · HDG ${bearingDeg}°`],
+                  accent: '#facc15',
+                },
+              ]);
+
+              // 4e. Midpoint Airway Waypoint
               cesViewer.entities.add({
                 name: `Corridor Waypoint: ${origEntry.iata}-${destEntry.iata}`,
                 position: Cesium.Cartesian3.fromDegrees(midLon, midLat, 10668),
@@ -1117,17 +1114,6 @@ export function createGeminiVoiceSession({
                   color: Cesium.Color.fromCssColorString('#facc15'),
                   outlineColor: Cesium.Color.BLACK,
                   outlineWidth: 2,
-                  disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                },
-                label: {
-                  text: `✈️ AIRWAY CORRIDOR · FL350 · ${distanceKm} km · HDG ${bearingDeg}°`,
-                  font: 'bold 11px monospace',
-                  fillColor: Cesium.Color.fromCssColorString('#fde047'),
-                  outlineColor: Cesium.Color.BLACK,
-                  outlineWidth: 3,
-                  style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-                  verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                  pixelOffset: new Cesium.Cartesian2(0, -10),
                   disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 },
                 _flightCorridorEntity: true,
@@ -1197,14 +1183,20 @@ export function createGeminiVoiceSession({
             // 3. Render tactical Ground Target Ring on the 3D Globe
             try {
               const cesViewer = getViewer();
-              if (cesViewer && window.Cesium) {
-                const Cesium = window.Cesium;
+              if (cesViewer) {
                 const entitiesToRemove = cesViewer.entities.values.filter(
                   (e) => e._overpassEntity === true
                 );
                 entitiesToRemove.forEach((e) => cesViewer.entities.remove(e));
 
                 const targetPos = Cesium.Cartesian3.fromDegrees(loc.lon, loc.lat, 0);
+                showArgusLabels(ARGUS_OVERPASS_LABELS, [
+                  {
+                    position: targetPos,
+                    title: `OVERPASS OBSERVER: ${loc.name.toUpperCase()}`,
+                    accent: '#00ffff',
+                  },
+                ]);
 
                 cesViewer.entities.add({
                   position: targetPos,
@@ -1223,17 +1215,6 @@ export function createGeminiVoiceSession({
                     outlineColor: Cesium.Color.fromCssColorString('#00ffff').withAlpha(0.6),
                     outlineWidth: 2,
                     height: 0,
-                  },
-                  label: {
-                    text: `OVERPASS OBSERVER: ${loc.name.toUpperCase()}\n[AOS WINDOW ACTIVE]`,
-                    font: 'bold 12px "JetBrains Mono", monospace',
-                    style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-                    fillColor: Cesium.Color.fromCssColorString('#00ffff'),
-                    outlineColor: Cesium.Color.BLACK,
-                    outlineWidth: 3,
-                    verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                    pixelOffset: new Cesium.Cartesian2(0, -18),
-                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
                   },
                   _overpassEntity: true,
                 });

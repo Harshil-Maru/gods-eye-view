@@ -8,7 +8,7 @@ import {
   LL2_CACHE_TTL_MS,
 } from 'gods-eye-view/server/providers/space';
 import {
-  celestrakTleUrl,
+  celestrakGroupUrl,
   launchLibraryRecentUrl,
 } from 'gods-eye-view/sources/space';
 import * as compatibility from '../../server/providers/local.js';
@@ -47,12 +47,38 @@ function isolateDisk(t) {
   t.mock.method(fsp, 'writeFile', async () => {});
 }
 
+// CelesTrak's and Space-Track's orbit of the same satellite on 2026-12-27.
+const SARAMAGO_RECORD = {
+  OBJECT_NAME: 'SARAMAGO',
+  OBJECT_ID: '2026-067CY',
+  EPOCH: '2026-12-26T16:43:07.437504',
+  MEAN_MOTION: 15.22952977,
+  ECCENTRICITY: 0.00093689,
+  INCLINATION: 97.4853,
+  RA_OF_ASC_NODE: 317.7247,
+  ARG_OF_PERICENTER: 59.039,
+  MEAN_ANOMALY: 301.1766,
+  EPHEMERIS_TYPE: 0,
+  CLASSIFICATION_TYPE: 'U',
+  NORAD_CAT_ID: 100000,
+  ELEMENT_SET_NO: 999,
+  REV_AT_EPOCH: 4097,
+  BSTAR: 0.00018198219,
+  MEAN_MOTION_DOT: 4.206e-5,
+  MEAN_MOTION_DDOT: 0,
+};
+const SARAMAGO_TLE = [
+  'SARAMAGO',
+  '1 A0000U 26067CY  26360.69661386  .00004206  00000+0  18198-3 0  9994',
+  '2 A0000  97.4853 317.7247 0009369  59.0390 301.1766 15.22952977 40975',
+].join('\n');
+
 test('portable requests keep fixed origins, encode group data and preserve the 30-day UTC window', () => {
-  const tle = celestrakTleUrl('stations&FORMAT=json');
+  const tle = celestrakGroupUrl('stations&FORMAT=xml');
   assert.equal(tle.origin, 'https://celestrak.org');
   assert.equal(tle.pathname, '/NORAD/elements/gp.php');
-  assert.equal(tle.searchParams.get('GROUP'), 'stations&FORMAT=json');
-  assert.equal(tle.searchParams.get('FORMAT'), 'tle');
+  assert.equal(tle.searchParams.get('GROUP'), 'stations&FORMAT=xml');
+  assert.equal(tle.searchParams.get('FORMAT'), 'json');
   const end = new Date('2026-03-01T12:34:56.000Z');
   const url = launchLibraryRecentUrl(end);
   assert.equal(url.origin, 'https://ll.thespacedevs.com');
@@ -79,7 +105,7 @@ test('exported CelesTrak plugin coalesces refreshes, retains stale TLEs, and rea
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   t.mock.method(console, 'warn', () => {});
-  const tle = 'ISS\n1 25544U fixture\n2 25544 fixture';
+  const tle = SARAMAGO_TLE;
   let calls = 0,
     release;
   const gate = new Promise((resolve) => {
@@ -89,7 +115,7 @@ test('exported CelesTrak plugin coalesces refreshes, retains stale TLEs, and rea
     calls++;
     assert.equal(new URL(url).searchParams.get('GROUP'), 'stations');
     await gate;
-    return new Response(tle);
+    return Response.json([SARAMAGO_RECORD, { OBJECT_NAME: 'NO ORBIT' }]);
   });
   const request = install(celestrakProxy());
   assert.equal((await request('/api/celestrak', '/../bad')).status, 400);

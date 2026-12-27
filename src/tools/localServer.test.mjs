@@ -65,7 +65,7 @@ test('the stdio server answers newline-delimited requests using only its data so
     .map((line) => JSON.parse(line));
   const byId = new Map(responses.map((response) => [response.id, response]));
   assert.equal(responses.length, 4);
-  assert.equal(byId.get(1).result.serverInfo.name, 'gods-eye-view');
+  assert.equal(byId.get(1).result.serverInfo.name, 'argus');
   assert.equal(byId.get(null).error.code, -32700);
   // Every Core tool's services are composed locally.
   assert.deepEqual(

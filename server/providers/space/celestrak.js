@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
-import { celestrakTleUrl } from '../../../src/data/spaceProviderRequests.js';
+import { celestrakGroupUrl } from '../../../src/data/spaceProviderRequests.js';
+import { tleTextFromGpRecords } from '../../../src/sources/tle.js';
 
 /**
  * Vite plugin: CelesTrak TLE proxy.
@@ -13,7 +14,8 @@ import { celestrakTleUrl } from '../../../src/data/spaceProviderRequests.js';
  */
 /**
  * CelesTrak GP/TLE proxy with a memory + disk cache.
- * Upstream: https://celestrak.org/NORAD/elements/gp.php?GROUP=<group>&FORMAT=tle
+ * Upstream: https://celestrak.org/NORAD/elements/gp.php?GROUP=<group>&FORMAT=json
+ * The records are served as TLE text, the format the satellite layer reads.
  * CelesTrak asks clients not to re-fetch GP data more than ~every 2 h and
  * throttles offenders; every dev reload used to refetch every group. Cache TTL
  * 6 h; on upstream failure the freshest stale copy is served (a stale TLE
@@ -49,7 +51,7 @@ export function celestrakProxy() {
   }
 
   async function fetchUpstream(group) {
-    const url = celestrakTleUrl(group);
+    const url = celestrakGroupUrl(group);
     const res = await fetch(url.toString(), {
       signal: AbortSignal.timeout(20000),
       // CelesTrak 403s bulk groups (e.g. `active`) unless the request carries a
@@ -60,9 +62,9 @@ export function celestrakProxy() {
       },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.text();
-    // An upstream error page parses to zero TLEs — treat as failure, keep cache.
-    if (!/^1 /m.test(body)) throw new Error('no TLE lines in response');
+    // An upstream error page is not JSON — treat as failure, keep cache.
+    const body = tleTextFromGpRecords(await res.json());
+    if (!body) throw new Error('no orbits in response');
     return { at: Date.now(), body };
   }
 

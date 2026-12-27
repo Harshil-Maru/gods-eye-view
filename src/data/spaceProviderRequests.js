@@ -1,8 +1,9 @@
 /** Fixed upstream request URLs; callers own validation, credentials and transport. */
-export function celestrakTleUrl(group) {
+export function celestrakGroupUrl(group) {
   const url = new URL('https://celestrak.org/NORAD/elements/gp.php');
   url.searchParams.set('GROUP', group);
-  url.searchParams.set('FORMAT', 'tle');
+  // Not `tle`: those files leave out catalog numbers above 99999.
+  url.searchParams.set('FORMAT', 'json');
   return url;
 }
 

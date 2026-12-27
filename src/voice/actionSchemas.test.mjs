@@ -37,7 +37,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // omit top-level anyOf (OpenAI rejects it). Contacts list routing preserves
     // requested radius and center authority in descriptions only.
     // Street Level adds its toggle enum values and generated alias hint.
-    '9eb113454c5af5e32e27ffcdc7919d0e4600ba1d204f8f175e071152be41ad0f',
+    // Three descriptions say ARGUS instead of God's Eye View.
+    '21f9d9467e561e015ae0dafb96b0472af3b072a7ce047fb5628565cd00416883',
   );
 });
 

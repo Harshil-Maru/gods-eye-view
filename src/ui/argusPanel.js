@@ -1,4 +1,10 @@
 import { argusClient } from '../services/argusClient.js';
+import {
+  ARGUS_OVERHEAD_LABELS,
+  clearArgusLabels,
+  overheadLabel,
+  showArgusLabels,
+} from '../overlays/argusLabels.js';
 
 /**
  * @module argusPanel
@@ -379,6 +385,7 @@ export function createArgusPanel({
           if (ent._argusRadarEntity) toRemove.push(ent);
         });
         toRemove.forEach((ent) => cesViewer.entities.remove(ent));
+        clearArgusLabels(ARGUS_OVERHEAD_LABELS);
 
         if (Number.isFinite(lat) && Number.isFinite(lon)) {
           // Draw glowing radar perimeter on the ground at the strategic location
@@ -398,11 +405,13 @@ export function createArgusPanel({
 
           const primeNid = norads[0];
           // Draw 3D satellite pins & radar acquisition beams for overhead satellites (up to 25)
+          const labels = [];
           for (const sat of satsFound.slice(0, 25)) {
             if ([sat.latitude, sat.longitude, sat.altitude_km].every(Number.isFinite)) {
               const altM = sat.altitude_km * 1000;
               const satPos = Cesium.Cartesian3.fromDegrees(sat.longitude, sat.latitude, altM);
               const isPrime = primeNid && sat.norad_id === primeNid;
+              labels.push(overheadLabel(sat, satPos, isPrime));
               cesViewer.entities.add({
                 name: sat.name || `NORAD ${sat.norad_id}`,
                 position: satPos,
@@ -413,19 +422,6 @@ export function createArgusPanel({
                     : Cesium.Color.fromCssColorString('#38bdf8'),
                   outlineColor: Cesium.Color.WHITE,
                   outlineWidth: 2,
-                  disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                },
-                label: {
-                  text: `🛰️ ${sat.name || 'SAT-' + sat.norad_id} [${Math.round(sat.altitude_km)}km]`,
-                  font: isPrime ? 'bold 12px monospace' : '10px monospace',
-                  fillColor: isPrime
-                    ? Cesium.Color.fromCssColorString('#fde047')
-                    : Cesium.Color.fromCssColorString('#67e8f9'),
-                  outlineColor: Cesium.Color.BLACK,
-                  outlineWidth: 3,
-                  style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-                  verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                  pixelOffset: new Cesium.Cartesian2(0, -10),
                   disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 },
                 polyline: {
@@ -445,6 +441,7 @@ export function createArgusPanel({
               });
             }
           }
+          showArgusLabels(ARGUS_OVERHEAD_LABELS, labels);
         }
       }
 

@@ -33,10 +33,11 @@ function fixture(name, overrides = {}, preview = false) {
     setInterval: () => ({ unref() {} }),
     LL2_CACHE_TTL_MS: 15 * 60_000,
     parseTerrainPoints: () => [[1, 2]],
+    tleTextFromGpRecords: (records) => records.join('\n'),
     resolveTerrainHeightRequest: async () => { throw new Error(detail); },
     ...overrides,
   };
-  const helpers = ['launchLibraryRequestHeaders', 'celestrakTleUrl', 'launchLibraryRecentUrl'].map(extract).join('\n');
+  const helpers = ['launchLibraryRequestHeaders', 'celestrakGroupUrl', 'launchLibraryRecentUrl'].map(extract).join('\n');
   const plugin = new Function(...Object.keys(deps), `${helpers}\n${extract(name)}\nreturn ${name}();`)(...Object.values(deps));
   let middleware;
   plugin[preview ? 'configurePreviewServer' : 'configureServer']({ middlewares: { use(_route, handler) { middleware = handler; } } });
@@ -128,7 +129,7 @@ test('CelesTrak retains fresh and stale TLE caches', async () => {
   let calls = 0;
   const app = fixture('celestrakProxy', {
     Date: { now: () => now },
-    fetch: async () => { if (++calls > 1) throw new Error(detail); return new Response('1 valid-fixture-TLE'); },
+    fetch: async () => { if (++calls > 1) throw new Error(detail); return Response.json(['1 valid-fixture-TLE']); },
   });
   assert.equal((await app.request('/active')).headers['x-tle-cache'], 'MISS');
   assert.equal((await app.request('/active')).headers['x-tle-cache'], 'HIT');

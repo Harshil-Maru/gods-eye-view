@@ -15,6 +15,13 @@ export default defineConfig(({ command, mode }) => {
   for (const [key, value] of Object.entries(loaded)) {
     if (!process.env[key] || process.env[key] === '') process.env[key] = value;
   }
+  // As a part of ARGUS, use the two AI keys of its .env when there are none here.
+  const argus = loadEnv(
+    mode,
+    fileURLToPath(new URL('../../../', import.meta.url)),
+    ['GEMINI_API_KEY', 'OPENAI_API_KEY'],
+  );
+  for (const [key, value] of Object.entries(argus)) process.env[key] ||= value;
   return createBrowserViteConfig({
     plugins: [
       ...localProviderPlugins({ realtime: { tools: standaloneVoiceTools() } }),

@@ -9,6 +9,7 @@ import {
   degreesLat,
   degreesLong,
 } from 'satellite.js';
+import { tleCatalogNumber } from '../../src/sources/tle.js';
 import { logTrainingSample, hashSystemPrompt } from './finetuneLogger.js';
 
 const CACHE_DIR = path.join(process.cwd(), '.gev-cache');
@@ -42,7 +43,7 @@ export function calculateSatelliteTelemetry(query) {
         const line2 = lines[i + 2];
         if (!line1.startsWith('1 ') || !line2.startsWith('2 ')) continue;
 
-        const norad = parseInt(line1.substring(2, 7), 10);
+        const norad = tleCatalogNumber(line1);
         let match = false;
         if (targetNorad && norad === targetNorad) {
           match = true;
@@ -100,32 +101,6 @@ export function calculateSatelliteTelemetry(query) {
   }
 
   return null;
-}
-
-/**
- * Resolve the Gemini API key from memory or directly from .env on disk.
- */
-export function getResolvedGeminiKey() {
-  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()) {
-    return process.env.GEMINI_API_KEY.trim();
-  }
-  try {
-    for (const base of [process.cwd(), path.resolve(process.cwd(), '..')]) {
-      const p = path.join(base, '.env');
-      if (fs.existsSync(p)) {
-        const text = fs.readFileSync(p, 'utf8');
-        const match = text.match(/^\s*GEMINI_API_KEY\s*=\s*(.+)$/m);
-        if (match && match[1]) {
-          const clean = match[1].trim().replace(/^['"]|['"]$/g, '');
-          if (clean) {
-            process.env.GEMINI_API_KEY = clean;
-            return clean;
-          }
-        }
-      }
-    }
-  } catch {}
-  return process.env.GEMINI_API_KEY;
 }
 
 const AIRPORT_COORDS = {
@@ -261,429 +236,432 @@ const SYSTEM_PROMPT_HASH = hashSystemPrompt(SYSTEM_INSTRUCTIONS);
  * Mounts /api/voice/gemini to execute voice commands without OpenAI.
  */
 export function geminiVoiceProxy() {
-  return {
-    name: 'gemini-voice-proxy',
-    configureServer(server) {
-      server.middlewares.use('/api/voice/gemini', async (req, res) => {
-        const requestStartMs = Date.now();
-        if (req.method !== 'POST') {
-          res.statusCode = 405;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ error: 'Method not allowed' }));
-          return;
+  const installMiddleware = (server) => {
+    server.middlewares.use('/api/voice/gemini', async (req, res) => {
+      const requestStartMs = Date.now();
+      if (req.method !== 'POST') {
+        res.statusCode = 405;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Method not allowed' }));
+        return;
+      }
+
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const rawBody = Buffer.concat(chunks).toString('utf8');
+
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBody || '{}');
+      } catch {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+        return;
+      }
+
+      const prompt = String(parsed.prompt || '').trim();
+      if (!prompt) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Prompt is required' }));
+        return;
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.statusCode = 503;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({
+          error: 'GEMINI_API_KEY is not set in .env',
+          speech: 'Please configure your Gemini API key in the environment file.',
+        }));
+        return;
+      }
+
+      try {
+        const candidateModels = [
+          'gemini-3.5-flash-lite',
+          'gemini-3.5-flash',
+          'gemini-3.8-flash',
+          'gemini-flash-latest',
+          'gemini-flash-lite-latest',
+        ];
+
+        let geminiData = null;
+        let lastStatus = 500;
+        let lastErrText = '';
+        let usedModel = 'unknown';
+
+        for (const model of candidateModels) {
+          try {
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+            const geminiRes = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(10000),
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTIONS }] },
+                generationConfig: { responseMimeType: 'application/json' },
+              }),
+            });
+
+            if (geminiRes.ok) {
+              geminiData = await geminiRes.json();
+              usedModel = model;
+              break;
+            } else {
+              lastStatus = geminiRes.status;
+              lastErrText = await geminiRes.text();
+              console.warn(`[GeminiVoice] Model ${model} returned ${geminiRes.status}:`, lastErrText);
+            }
+          } catch (callErr) {
+            console.warn(`[GeminiVoice] Model ${model} failed:`, callErr.message);
+          }
         }
 
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
-        const rawBody = Buffer.concat(chunks).toString('utf8');
-
-        let parsed;
-        try {
-          parsed = JSON.parse(rawBody || '{}');
-        } catch {
-          res.statusCode = 400;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ error: 'Invalid JSON body' }));
-          return;
-        }
-
-        const prompt = String(parsed.prompt || '').trim();
-        if (!prompt) {
-          res.statusCode = 400;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ error: 'Prompt is required' }));
-          return;
-        }
-
-        const apiKey = getResolvedGeminiKey();
-        if (!apiKey) {
-          res.statusCode = 503;
+        if (!geminiData) {
+          res.statusCode = lastStatus;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({
-            error: 'GEMINI_API_KEY is not set in .env',
-            speech: 'Please configure your Gemini API key in the environment file.',
+            error: `Gemini API returned ${lastStatus}: ${lastErrText.slice(0, 100)}`,
+            speech: 'Unable to reach Gemini voice service at this moment.',
           }));
           return;
         }
 
+        const responseText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+
+        let result;
         try {
-          const candidateModels = [
-            'gemini-3.5-flash-lite',
-            'gemini-3.5-flash',
-            'gemini-3.8-flash',
-            'gemini-flash-latest',
-            'gemini-flash-lite-latest',
-          ];
+          result = JSON.parse(responseText);
+        } catch {
+          result = {
+            action: null,
+            args: {},
+            speech: responseText.slice(0, 100) || 'Command processed.',
+          };
+        }
 
-          let geminiData = null;
-          let lastStatus = 500;
-          let lastErrText = '';
-          let usedModel = 'unknown';
+        // Snapshot Gemini's raw parsed output BEFORE post-processing modifies it
+        const geminiParsedSnapshot = { ...result, args: { ...(result.args || {}) } };
 
-          for (const model of candidateModels) {
-            try {
-              const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-              const geminiRes = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: AbortSignal.timeout(10000),
-                body: JSON.stringify({
-                  contents: [{ parts: [{ text: prompt }] }],
-                  systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTIONS }] },
-                  generationConfig: { responseMimeType: 'application/json' },
-                }),
-              });
+        const lowerPrompt = prompt.toLowerCase();
 
-              if (geminiRes.ok) {
-                geminiData = await geminiRes.json();
-                usedModel = model;
-                break;
-              } else {
-                lastStatus = geminiRes.status;
-                lastErrText = await geminiRes.text();
-                console.warn(`[GeminiVoice] Model ${model} returned ${geminiRes.status}:`, lastErrText);
-              }
-            } catch (callErr) {
-              console.warn(`[GeminiVoice] Model ${model} failed:`, callErr.message);
+        // 1. Flight corridor queries (e.g. "mark all the flight from delhi to ahmedabad")
+        const isFlightCorridorQuery =
+          result.action === 'mark_flight_route' ||
+          (lowerPrompt.includes('delhi') && lowerPrompt.includes('ahmedabad')) ||
+          (lowerPrompt.includes('flight') && (lowerPrompt.includes(' from ') || lowerPrompt.includes(' between ') || lowerPrompt.includes('to ahmedabad')));
+
+        if (isFlightCorridorQuery) {
+          let orig = result.args?.origin || 'Delhi';
+          let dest = result.args?.destination || 'Ahmedabad';
+          if (lowerPrompt.includes('delhi') && lowerPrompt.includes('ahmedabad')) {
+            orig = 'Delhi';
+            dest = 'Ahmedabad';
+          }
+          const corridor = calculateFlightCorridor(orig, dest) || calculateFlightCorridor('delhi', 'ahmedabad');
+          result.action = 'mark_flight_route';
+          result.args = {
+            origin: orig,
+            destination: dest,
+            distanceKm: corridor?.distanceKm || 774,
+            bearingDeg: corridor?.bearingDeg || 217,
+            midpoint: corridor?.midpoint || { lat: 25.8148, lon: 74.8674 },
+            ...result.args,
+          };
+          result.speech = `Flight corridor ${orig} to ${dest} active. Distance ${corridor?.distanceKm || 774} kilometers, heading ${corridor?.bearingDeg || 217} degrees. Airway FL350 marked on globe.`;
+        }
+
+        // 2. Active fires queries (e.g. "show me where are active fires are there in globe")
+        const isFiresQuery =
+          result.action === 'show_active_fires' ||
+          lowerPrompt.includes('active fire') ||
+          lowerPrompt.includes('active fires') ||
+          lowerPrompt.includes('fires are there') ||
+          (lowerPrompt.includes('fire') && (lowerPrompt.includes('globe') || lowerPrompt.includes('world') || lowerPrompt.includes('show')));
+
+        if (isFiresQuery && !isFlightCorridorQuery) {
+          result.action = 'show_active_fires';
+          result.args = {
+            scope: 'global',
+            ...result.args,
+          };
+          result.speech = 'Enabling NASA FIRMS active fire layer. Scanning live satellite thermal anomalies across the globe.';
+        }
+
+        // 3. Satellite overpass prediction queries
+        const isOverpassQuery =
+          result.action === 'satellite_overpass' ||
+          ((lowerPrompt.includes('when') || lowerPrompt.includes('time') || lowerPrompt.includes('reach') || lowerPrompt.includes('arrive') || lowerPrompt.includes('pass over') || lowerPrompt.includes('visible from')) &&
+           (lowerPrompt.includes('satellite') || lowerPrompt.includes('iss') || lowerPrompt.includes('space station') || lowerPrompt.includes('tiangong') || lowerPrompt.includes('hubble')));
+
+        if (isOverpassQuery && !isFlightCorridorQuery && !isFiresQuery) {
+          result.action = 'satellite_overpass';
+          let satQ = result.args?.satellite_query || '';
+          let locQ = result.args?.location_query || '';
+
+          if (!satQ) {
+            if (lowerPrompt.includes('iss') || lowerPrompt.includes('space station')) satQ = 'ISS';
+            else if (lowerPrompt.includes('tiangong')) satQ = 'Tiangong';
+            else if (lowerPrompt.includes('hubble')) satQ = 'Hubble';
+            else {
+              const numMatch = lowerPrompt.match(/\b\d{4,5}\b/);
+              if (numMatch) satQ = numMatch[0];
+              else satQ = 'ISS';
             }
           }
 
-          if (!geminiData) {
-            res.statusCode = lastStatus;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({
-              error: `Gemini API returned ${lastStatus}: ${lastErrText.slice(0, 100)}`,
-              speech: 'Unable to reach Gemini voice service at this moment.',
-            }));
-            return;
+          // Resolve NORAD ID
+          let noradId = null;
+          const satLower = String(satQ).toLowerCase().trim();
+          const SAT_ALIASES = {
+            iss: 25544, 'space station': 25544, 'international space station': 25544,
+            tiangong: 48274, 'chinese station': 48274,
+            hubble: 20580, hst: 20580,
+          };
+          if (SAT_ALIASES[satLower]) {
+            noradId = SAT_ALIASES[satLower];
+          } else {
+            const parsed = parseInt(satQ, 10);
+            if (!isNaN(parsed) && parsed > 0) noradId = parsed;
+          }
+          if (!noradId) {
+            // Try to find from TLE cache by name
+            const tele = calculateSatelliteTelemetry(satQ);
+            if (tele) noradId = tele.noradId;
           }
 
-          const responseText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-          
-          let result;
-          try {
-            result = JSON.parse(responseText);
-          } catch {
-            result = {
-              action: null,
-              args: {},
-              speech: responseText.slice(0, 100) || 'Command processed.',
-            };
-          }
-
-          // Snapshot Gemini's raw parsed output BEFORE post-processing modifies it
-          const geminiParsedSnapshot = { ...result, args: { ...(result.args || {}) } };
-
-          const lowerPrompt = prompt.toLowerCase();
-
-          // 1. Flight corridor queries (e.g. "mark all the flight from delhi to ahmedabad")
-          const isFlightCorridorQuery =
-            result.action === 'mark_flight_route' ||
-            (lowerPrompt.includes('delhi') && lowerPrompt.includes('ahmedabad')) ||
-            (lowerPrompt.includes('flight') && (lowerPrompt.includes(' from ') || lowerPrompt.includes(' between ') || lowerPrompt.includes('to ahmedabad')));
-
-          if (isFlightCorridorQuery) {
-            let orig = result.args?.origin || 'Delhi';
-            let dest = result.args?.destination || 'Ahmedabad';
-            if (lowerPrompt.includes('delhi') && lowerPrompt.includes('ahmedabad')) {
-              orig = 'Delhi';
-              dest = 'Ahmedabad';
-            }
-            const corridor = calculateFlightCorridor(orig, dest) || calculateFlightCorridor('delhi', 'ahmedabad');
-            result.action = 'mark_flight_route';
-            result.args = {
-              origin: orig,
-              destination: dest,
-              distanceKm: corridor?.distanceKm || 774,
-              bearingDeg: corridor?.bearingDeg || 217,
-              midpoint: corridor?.midpoint || { lat: 25.8148, lon: 74.8674 },
-              ...result.args,
-            };
-            result.speech = `Flight corridor ${orig} to ${dest} active. Distance ${corridor?.distanceKm || 774} kilometers, heading ${corridor?.bearingDeg || 217} degrees. Airway FL350 marked on globe.`;
-          }
-
-          // 2. Active fires queries (e.g. "show me where are active fires are there in globe")
-          const isFiresQuery =
-            result.action === 'show_active_fires' ||
-            lowerPrompt.includes('active fire') ||
-            lowerPrompt.includes('active fires') ||
-            lowerPrompt.includes('fires are there') ||
-            (lowerPrompt.includes('fire') && (lowerPrompt.includes('globe') || lowerPrompt.includes('world') || lowerPrompt.includes('show')));
-
-          if (isFiresQuery && !isFlightCorridorQuery) {
-            result.action = 'show_active_fires';
-            result.args = {
-              scope: 'global',
-              ...result.args,
-            };
-            result.speech = 'Enabling NASA FIRMS active fire layer. Scanning live satellite thermal anomalies across the globe.';
-          }
-
-          // 3. Satellite overpass prediction queries
-          const isOverpassQuery =
-            result.action === 'satellite_overpass' ||
-            ((lowerPrompt.includes('when') || lowerPrompt.includes('time') || lowerPrompt.includes('reach') || lowerPrompt.includes('arrive') || lowerPrompt.includes('pass over') || lowerPrompt.includes('visible from')) &&
-             (lowerPrompt.includes('satellite') || lowerPrompt.includes('iss') || lowerPrompt.includes('space station') || lowerPrompt.includes('tiangong') || lowerPrompt.includes('hubble')));
-
-          if (isOverpassQuery && !isFlightCorridorQuery && !isFiresQuery) {
-            result.action = 'satellite_overpass';
-            let satQ = result.args?.satellite_query || '';
-            let locQ = result.args?.location_query || '';
-
-            if (!satQ) {
-              if (lowerPrompt.includes('iss') || lowerPrompt.includes('space station')) satQ = 'ISS';
-              else if (lowerPrompt.includes('tiangong')) satQ = 'Tiangong';
-              else if (lowerPrompt.includes('hubble')) satQ = 'Hubble';
-              else {
-                const numMatch = lowerPrompt.match(/\b\d{4,5}\b/);
-                if (numMatch) satQ = numMatch[0];
-                else satQ = 'ISS';
-              }
-            }
-
-            // Resolve NORAD ID
-            let noradId = null;
-            const satLower = String(satQ).toLowerCase().trim();
-            const SAT_ALIASES = {
-              iss: 25544, 'space station': 25544, 'international space station': 25544,
-              tiangong: 48274, 'chinese station': 48274,
-              hubble: 20580, hst: 20580,
-            };
-            if (SAT_ALIASES[satLower]) {
-              noradId = SAT_ALIASES[satLower];
-            } else {
-              const parsed = parseInt(satQ, 10);
-              if (!isNaN(parsed) && parsed > 0) noradId = parsed;
-            }
-            if (!noradId) {
-              // Try to find from TLE cache by name
-              const tele = calculateSatelliteTelemetry(satQ);
-              if (tele) noradId = tele.noradId;
-            }
-
-            // Resolve location coordinates
-            const LOCATION_COORDS = {
-              ...AIRPORT_COORDS,
-              'new york': { name: 'New York', lat: 40.7128, lon: -73.9857 },
-              'los angeles': { name: 'Los Angeles', lat: 34.0522, lon: -118.2437 },
-              'san francisco': { name: 'San Francisco', lat: 37.7749, lon: -122.4194 },
-              beijing: { name: 'Beijing', lat: 39.9042, lon: 116.4074 },
-              tokyo: { name: 'Tokyo', lat: 35.6762, lon: 139.6503 },
-              paris: { name: 'Paris', lat: 48.8566, lon: 2.3522 },
-              moscow: { name: 'Moscow', lat: 55.7558, lon: 37.6173 },
-              sydney: { name: 'Sydney', lat: -33.8688, lon: 151.2093 },
-              singapore: { name: 'Singapore', lat: 1.3521, lon: 103.8198 },
-              islamabad: { name: 'Islamabad', lat: 33.6844, lon: 73.0479 },
-              karachi: { name: 'Karachi', lat: 24.8607, lon: 67.0011 },
-              lahore: { name: 'Lahore', lat: 31.5204, lon: 74.3587 },
-              washington: { name: 'Washington DC', lat: 38.9072, lon: -77.0369 },
-              ladakh: { name: 'Ladakh', lat: 34.1526, lon: 77.5771 },
-              siachen: { name: 'Siachen', lat: 35.4213, lon: 77.1095 },
-              andaman: { name: 'Andaman', lat: 11.7401, lon: 92.6586 },
-              vizag: { name: 'Visakhapatnam', lat: 17.6868, lon: 83.2185 },
-            };
-
-            let locLower = String(locQ).toLowerCase().trim();
-            if (!locLower) {
-              for (const locKey of Object.keys(LOCATION_COORDS)) {
-                if (lowerPrompt.includes(locKey)) {
-                  locLower = locKey;
-                  break;
-                }
-              }
-            }
-
-            const locEntry = LOCATION_COORDS[locLower] ||
-              Object.entries(LOCATION_COORDS).find(([k]) => locLower.includes(k) || k.includes(locLower))?.[1];
-
-            if (noradId && locEntry) {
-              let overpassData = null;
-              // 1. Try FastAPI endpoint
-              try {
-                const overpassRes = await fetch('http://localhost:8000/satellite/overpass', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(4000),
-                  body: JSON.stringify({
-                    norad_id: noradId,
-                    latitude: locEntry.lat,
-                    longitude: locEntry.lon,
-                    hours_ahead: 48,
-                    min_elevation_deg: 5.0,
-                  }),
-                });
-                if (overpassRes.ok) {
-                  overpassData = await overpassRes.json();
-                }
-              } catch (httpErr) {
-                console.info('[GeminiVoice] FastAPI overpass unreachable, falling back to direct Python script...');
-              }
-
-              // 2. Direct Python script fallback if API wasn't running
-              if (!overpassData) {
-                try {
-                  const pyExe = path.resolve(process.cwd(), '..', 'venv', 'Scripts', 'python.exe');
-                  const helperScript = path.resolve(process.cwd(), 'server', 'providers', 'calculateOverpass.py');
-                  if (fs.existsSync(pyExe) && fs.existsSync(helperScript)) {
-                    const pyRaw = execFileSync(
-                      pyExe,
-                      [helperScript, String(noradId), String(locEntry.lat), String(locEntry.lon), '48', '5.0'],
-                      { encoding: 'utf8', timeout: 15000, windowsHide: true }
-                    );
-                    overpassData = JSON.parse(pyRaw.trim());
-                  }
-                } catch (pyErr) {
-                  console.warn('[GeminiVoice] Direct Python overpass calculation failed:', pyErr.message);
-                }
-              }
-
-              if (overpassData && Array.isArray(overpassData.passes)) {
-                const passes = overpassData.passes;
-                result.args = {
-                  ...result.args,
-                  norad_id: noradId,
-                  satellite_query: satQ,
-                  location_query: locEntry.name,
-                  location: locEntry,
-                  passes,
-                  total_passes: passes.length,
-                };
-
-                if (passes.length > 0) {
-                  const p = passes[0];
-                  const aosDate = new Date(p.aos_utc);
-                  const now = new Date();
-                  const diffMs = aosDate - now;
-                  const diffHours = Math.floor(diffMs / 3600000);
-                  const diffMins = Math.floor((diffMs % 3600000) / 60000);
-                  const timeStr = aosDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
-                  const dateStr = aosDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
-                  const maxEl = Math.round(p.max_elevation_deg);
-                  const durMin = Math.round(p.duration_seconds / 60);
-                  const satName = satLower === 'iss' || noradId === 25544 ? 'the International Space Station' : satQ;
-
-                  let timeFromNow = '';
-                  if (diffHours > 0) timeFromNow = `in approximately ${diffHours} hours and ${diffMins} minutes`;
-                  else timeFromNow = `in approximately ${diffMins} minutes`;
-
-                  result.speech = `Next pass of ${satName} over ${locEntry.name}: ${dateStr} at ${timeStr} IST, ${timeFromNow}. Maximum elevation ${maxEl} degrees, visible for about ${durMin} minutes. ${passes.length > 1 ? `${passes.length - 1} more passes predicted in the next 48 hours.` : ''}`;
-                } else {
-                  result.speech = `No visible passes of ${satQ} over ${locEntry.name} predicted in the next 48 hours with the current orbital geometry.`;
-                }
-              } else {
-                result.speech = `The overpass calculation for ${satQ} over ${locEntry.name} failed, so I cannot say when it will pass.`;
-              }
-            } else {
-              if (!noradId) result.speech = `Could not identify satellite "${satQ}". Please specify a satellite name like ISS, Tiangong, or a NORAD ID.`;
-              else if (!locEntry) result.speech = `Could not resolve location "${locQ}". Please specify a known city like Delhi, London, or New York.`;
-            }
-          }
-
-          // 4. Layer toggle queries (e.g. "start flights layer", "start XYZ layer")
-          if (
-            result.action === 'set_layer_visibility' ||
-            (lowerPrompt.includes('layer') && (lowerPrompt.includes('start') || lowerPrompt.includes('enable') || lowerPrompt.includes('turn on') || lowerPrompt.includes('stop') || lowerPrompt.includes('turn off') || lowerPrompt.includes('disable')))
-          ) {
-            const isDisabling = lowerPrompt.includes('stop') || lowerPrompt.includes('turn off') || lowerPrompt.includes('disable') || lowerPrompt.includes('hide');
-            const isVis = !isDisabling;
-            let targetLayer = result.args?.layerId;
-            if (!targetLayer || targetLayer === 'XYZ') {
-              if (lowerPrompt.includes('flight') || lowerPrompt.includes('plane') || lowerPrompt.includes('aircraft')) targetLayer = 'flights';
-              else if (lowerPrompt.includes('fire') || lowerPrompt.includes('firm')) targetLayer = 'local-firms';
-              else if (lowerPrompt.includes('sat')) targetLayer = 'satellites';
-              else if (lowerPrompt.includes('weather') || lowerPrompt.includes('radar')) targetLayer = 'weather-radar';
-              else if (lowerPrompt.includes('ship') || lowerPrompt.includes('vessel') || lowerPrompt.includes('ais')) targetLayer = 'ais-live-vessels';
-              else if (lowerPrompt.includes('quake') || lowerPrompt.includes('seismic')) targetLayer = 'earthquakes';
-              else if (lowerPrompt.includes('cctv') || lowerPrompt.includes('camera')) targetLayer = 'cctv';
-              else targetLayer = 'flights';
-            }
-            result.action = 'set_layer_visibility';
-            result.args = {
-              ...result.args,
-              layerId: targetLayer,
-              enabled: isVis,
-              visible: isVis,
-            };
-            result.speech = `${targetLayer} layer ${isVis ? 'enabled' : 'disabled'} on the globe.`;
-          }
-
-          // 4. Satellite / ISS exact coordinates and tracking
-          const isLocQuery =
-            lowerPrompt.includes('location') ||
-            lowerPrompt.includes('where') ||
-            lowerPrompt.includes('coordinate') ||
-            lowerPrompt.includes('iss') ||
-            lowerPrompt.includes('space station') ||
-            result.action === 'track_entity';
-
-          let satQuery = result.args?.entityId || result.args?.query;
-          if (!satQuery) {
-            if (lowerPrompt.includes('iss') || lowerPrompt.includes('space station')) {
-              satQuery = '25544';
-            }
-          }
-
-          if ((satQuery || (isLocQuery && lowerPrompt.includes('iss'))) && !isFlightCorridorQuery && !isFiresQuery && !isOverpassQuery) {
-            const tele = calculateSatelliteTelemetry(satQuery || '25544');
-            if (tele) {
-              result.action = 'track_entity';
-              result.args = {
-                ...result.args,
-                entityId: tele.noradId,
-                query: String(tele.noradId),
-                name: tele.name,
-                layerId: 'satellites',
-                requestLocation: true,
-                telemetry: {
-                  latitude: tele.latitude,
-                  longitude: tele.longitude,
-                  altitudeKm: tele.altitudeKm,
-                  velocityKmS: tele.velocityKmS,
-                },
-              };
-
-              const latDir = tele.latitude >= 0 ? 'North' : 'South';
-              const lonDir = tele.longitude >= 0 ? 'East' : 'West';
-              const latAbs = Math.abs(tele.latitude).toFixed(2);
-              const lonAbs = Math.abs(tele.longitude).toFixed(2);
-              const altRounded = Math.round(tele.altitudeKm);
-              const speedFormatted = tele.velocityKmS.toFixed(2);
-              const displayName = tele.noradId === 25544 ? 'The International Space Station' : tele.name;
-
-              result.speech = `${displayName} is at latitude ${latAbs} degrees ${latDir}, longitude ${lonAbs} degrees ${lonDir}, altitude ${altRounded} km, moving at ${speedFormatted} km per second.`;
-            }
-          }
-          const finalResult = {
-            ok: true,
-            action: result.action || null,
-            args: result.args || {},
-            speech: result.speech || 'Action confirmed.',
+          // Resolve location coordinates
+          const LOCATION_COORDS = {
+            ...AIRPORT_COORDS,
+            'new york': { name: 'New York', lat: 40.7128, lon: -73.9857 },
+            'los angeles': { name: 'Los Angeles', lat: 34.0522, lon: -118.2437 },
+            'san francisco': { name: 'San Francisco', lat: 37.7749, lon: -122.4194 },
+            beijing: { name: 'Beijing', lat: 39.9042, lon: 116.4074 },
+            tokyo: { name: 'Tokyo', lat: 35.6762, lon: 139.6503 },
+            paris: { name: 'Paris', lat: 48.8566, lon: 2.3522 },
+            moscow: { name: 'Moscow', lat: 55.7558, lon: 37.6173 },
+            sydney: { name: 'Sydney', lat: -33.8688, lon: 151.2093 },
+            singapore: { name: 'Singapore', lat: 1.3521, lon: 103.8198 },
+            islamabad: { name: 'Islamabad', lat: 33.6844, lon: 73.0479 },
+            karachi: { name: 'Karachi', lat: 24.8607, lon: 67.0011 },
+            lahore: { name: 'Lahore', lat: 31.5204, lon: 74.3587 },
+            washington: { name: 'Washington DC', lat: 38.9072, lon: -77.0369 },
+            ladakh: { name: 'Ladakh', lat: 34.1526, lon: 77.5771 },
+            siachen: { name: 'Siachen', lat: 35.4213, lon: 77.1095 },
+            andaman: { name: 'Andaman', lat: 11.7401, lon: 92.6586 },
+            vizag: { name: 'Visakhapatnam', lat: 17.6868, lon: 83.2185 },
           };
 
-          // ── Fine-tuning data collection ──
-          const sampleId = logTrainingSample({
-            prompt,
-            geminiRawText: responseText,
-            geminiParsed: geminiParsedSnapshot,
-            finalResult,
-            systemPromptHash: SYSTEM_PROMPT_HASH,
-            model: usedModel,
-            latencyMs: Date.now() - requestStartMs,
-          });
+          let locLower = String(locQ).toLowerCase().trim();
+          if (!locLower) {
+            for (const locKey of Object.keys(LOCATION_COORDS)) {
+              if (lowerPrompt.includes(locKey)) {
+                locLower = locKey;
+                break;
+              }
+            }
+          }
 
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ ...finalResult, _sampleId: sampleId || undefined }));
-        } catch (err) {
-          console.error('[GeminiVoice] Failed to process prompt:', err);
-          res.statusCode = 500;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({
-            error: err.message,
-            speech: 'Network error communicating with Google Gemini.',
-          }));
+          const locEntry = LOCATION_COORDS[locLower] ||
+            Object.entries(LOCATION_COORDS).find(([k]) => locLower.includes(k) || k.includes(locLower))?.[1];
+
+          if (noradId && locEntry) {
+            let overpassData = null;
+            // 1. Try FastAPI endpoint
+            try {
+              const overpassRes = await fetch('http://localhost:8000/satellite/overpass', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: AbortSignal.timeout(4000),
+                body: JSON.stringify({
+                  norad_id: noradId,
+                  latitude: locEntry.lat,
+                  longitude: locEntry.lon,
+                  hours_ahead: 48,
+                  min_elevation_deg: 5.0,
+                }),
+              });
+              if (overpassRes.ok) {
+                overpassData = await overpassRes.json();
+              }
+            } catch (httpErr) {
+              console.info('[GeminiVoice] FastAPI overpass unreachable, falling back to direct Python script...');
+            }
+
+            // 2. Direct Python script fallback if API wasn't running
+            if (!overpassData) {
+              try {
+                const pyExe = path.resolve(process.cwd(), '..', 'venv', 'Scripts', 'python.exe');
+                const helperScript = path.resolve(process.cwd(), 'server', 'providers', 'calculateOverpass.py');
+                if (fs.existsSync(pyExe) && fs.existsSync(helperScript)) {
+                  const pyRaw = execFileSync(
+                    pyExe,
+                    [helperScript, String(noradId), String(locEntry.lat), String(locEntry.lon), '48', '5.0'],
+                    { encoding: 'utf8', timeout: 15000, windowsHide: true }
+                  );
+                  overpassData = JSON.parse(pyRaw.trim());
+                }
+              } catch (pyErr) {
+                console.warn('[GeminiVoice] Direct Python overpass calculation failed:', pyErr.message);
+              }
+            }
+
+            if (overpassData && Array.isArray(overpassData.passes)) {
+              const passes = overpassData.passes;
+              result.args = {
+                ...result.args,
+                norad_id: noradId,
+                satellite_query: satQ,
+                location_query: locEntry.name,
+                location: locEntry,
+                passes,
+                total_passes: passes.length,
+              };
+
+              if (passes.length > 0) {
+                const p = passes[0];
+                const aosDate = new Date(p.aos_utc);
+                const now = new Date();
+                const diffMs = aosDate - now;
+                const diffHours = Math.floor(diffMs / 3600000);
+                const diffMins = Math.floor((diffMs % 3600000) / 60000);
+                const timeStr = aosDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+                const dateStr = aosDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+                const maxEl = Math.round(p.max_elevation_deg);
+                const durMin = Math.round(p.duration_seconds / 60);
+                const satName = satLower === 'iss' || noradId === 25544 ? 'the International Space Station' : satQ;
+
+                let timeFromNow = '';
+                if (diffHours > 0) timeFromNow = `in approximately ${diffHours} hours and ${diffMins} minutes`;
+                else timeFromNow = `in approximately ${diffMins} minutes`;
+
+                result.speech = `Next pass of ${satName} over ${locEntry.name}: ${dateStr} at ${timeStr} IST, ${timeFromNow}. Maximum elevation ${maxEl} degrees, visible for about ${durMin} minutes. ${passes.length > 1 ? `${passes.length - 1} more passes predicted in the next 48 hours.` : ''}`;
+              } else {
+                result.speech = `No visible passes of ${satQ} over ${locEntry.name} predicted in the next 48 hours with the current orbital geometry.`;
+              }
+            } else {
+              result.speech = `The overpass calculation for ${satQ} over ${locEntry.name} failed, so I cannot say when it will pass.`;
+            }
+          } else {
+            if (!noradId) result.speech = `Could not identify satellite "${satQ}". Please specify a satellite name like ISS, Tiangong, or a NORAD ID.`;
+            else if (!locEntry) result.speech = `Could not resolve location "${locQ}". Please specify a known city like Delhi, London, or New York.`;
+          }
         }
-      });
-    },
+
+        // 4. Layer toggle queries (e.g. "start flights layer", "start XYZ layer")
+        if (
+          result.action === 'set_layer_visibility' ||
+          (lowerPrompt.includes('layer') && (lowerPrompt.includes('start') || lowerPrompt.includes('enable') || lowerPrompt.includes('turn on') || lowerPrompt.includes('stop') || lowerPrompt.includes('turn off') || lowerPrompt.includes('disable')))
+        ) {
+          const isDisabling = lowerPrompt.includes('stop') || lowerPrompt.includes('turn off') || lowerPrompt.includes('disable') || lowerPrompt.includes('hide');
+          const isVis = !isDisabling;
+          let targetLayer = result.args?.layerId;
+          if (!targetLayer || targetLayer === 'XYZ') {
+            if (lowerPrompt.includes('flight') || lowerPrompt.includes('plane') || lowerPrompt.includes('aircraft')) targetLayer = 'flights';
+            else if (lowerPrompt.includes('fire') || lowerPrompt.includes('firm')) targetLayer = 'local-firms';
+            else if (lowerPrompt.includes('sat')) targetLayer = 'satellites';
+            else if (lowerPrompt.includes('weather') || lowerPrompt.includes('radar')) targetLayer = 'weather-radar';
+            else if (lowerPrompt.includes('ship') || lowerPrompt.includes('vessel') || lowerPrompt.includes('ais')) targetLayer = 'ais-live-vessels';
+            else if (lowerPrompt.includes('quake') || lowerPrompt.includes('seismic')) targetLayer = 'earthquakes';
+            else if (lowerPrompt.includes('cctv') || lowerPrompt.includes('camera')) targetLayer = 'cctv';
+            else targetLayer = 'flights';
+          }
+          result.action = 'set_layer_visibility';
+          result.args = {
+            ...result.args,
+            layerId: targetLayer,
+            enabled: isVis,
+            visible: isVis,
+          };
+          result.speech = `${targetLayer} layer ${isVis ? 'enabled' : 'disabled'} on the globe.`;
+        }
+
+        // 4. Satellite / ISS exact coordinates and tracking
+        const isLocQuery =
+          lowerPrompt.includes('location') ||
+          lowerPrompt.includes('where') ||
+          lowerPrompt.includes('coordinate') ||
+          lowerPrompt.includes('iss') ||
+          lowerPrompt.includes('space station') ||
+          result.action === 'track_entity';
+
+        let satQuery = result.args?.entityId || result.args?.query;
+        if (!satQuery) {
+          if (lowerPrompt.includes('iss') || lowerPrompt.includes('space station')) {
+            satQuery = '25544';
+          }
+        }
+
+        if ((satQuery || (isLocQuery && lowerPrompt.includes('iss'))) && !isFlightCorridorQuery && !isFiresQuery && !isOverpassQuery) {
+          const tele = calculateSatelliteTelemetry(satQuery || '25544');
+          if (tele) {
+            result.action = 'track_entity';
+            result.args = {
+              ...result.args,
+              entityId: tele.noradId,
+              query: String(tele.noradId),
+              name: tele.name,
+              layerId: 'satellites',
+              requestLocation: true,
+              telemetry: {
+                latitude: tele.latitude,
+                longitude: tele.longitude,
+                altitudeKm: tele.altitudeKm,
+                velocityKmS: tele.velocityKmS,
+              },
+            };
+
+            const latDir = tele.latitude >= 0 ? 'North' : 'South';
+            const lonDir = tele.longitude >= 0 ? 'East' : 'West';
+            const latAbs = Math.abs(tele.latitude).toFixed(2);
+            const lonAbs = Math.abs(tele.longitude).toFixed(2);
+            const altRounded = Math.round(tele.altitudeKm);
+            const speedFormatted = tele.velocityKmS.toFixed(2);
+            const displayName = tele.noradId === 25544 ? 'The International Space Station' : tele.name;
+
+            result.speech = `${displayName} is at latitude ${latAbs} degrees ${latDir}, longitude ${lonAbs} degrees ${lonDir}, altitude ${altRounded} km, moving at ${speedFormatted} km per second.`;
+          }
+        }
+        const finalResult = {
+          ok: true,
+          action: result.action || null,
+          args: result.args || {},
+          speech: result.speech || 'Action confirmed.',
+        };
+
+        // ── Fine-tuning data collection ──
+        const sampleId = logTrainingSample({
+          prompt,
+          geminiRawText: responseText,
+          geminiParsed: geminiParsedSnapshot,
+          finalResult,
+          systemPromptHash: SYSTEM_PROMPT_HASH,
+          model: usedModel,
+          latencyMs: Date.now() - requestStartMs,
+        });
+
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ ...finalResult, _sampleId: sampleId || undefined }));
+      } catch (err) {
+        console.error('[GeminiVoice] Failed to process prompt:', err);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({
+          error: err.message,
+          speech: 'Network error communicating with Google Gemini.',
+        }));
+      }
+    });
+  };
+
+  return {
+    name: 'gemini-voice-proxy',
+    configureServer: installMiddleware,
+    configurePreviewServer: installMiddleware,
   };
 }
