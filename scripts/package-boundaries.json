@@ -1423,7 +1423,8 @@
       "src/data/labelArbiter.js",
       "src/overlays/worldOverlay.js",
       "src/overlays/argusLabels.js",
-      "src/voice/geminiSession.js"
+      "src/voice/geminiSession.js",
+      "src/voice/voiceCommands.js"
     ],
     "external": ["cesium"]
   },
@@ -2227,7 +2228,8 @@
       "src/services/argusClient.js",
       "src/overlays/argusLabels.js",
       "src/ui/argusPanel.js",
-      "src/voice/geminiSession.js"
+      "src/voice/geminiSession.js",
+      "src/voice/voiceCommands.js"
     ],
     "external": [
       "hls.js",

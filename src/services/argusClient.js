@@ -30,6 +30,58 @@ export function orbitGroupText(summary) {
   return `${summary.orbit_group_size.toLocaleString('en-US')} SATELLITES`;
 }
 
+/**
+ * Ask ARGUS. Every failure becomes an Error whose message can be shown to the user.
+ * @param {string} path
+ * @param {number} seconds How long to wait
+ * @returns {Promise<Object>}
+ */
+async function ask(path, seconds) {
+  let res;
+  let data;
+  try {
+    res = await fetch(`/api/argus/${path}`, {
+      signal: AbortSignal.timeout(seconds * 1000),
+    });
+    data = JSON.parse(await res.text());
+  } catch (err) {
+    if (err.name === 'TimeoutError') {
+      throw new Error(`ARGUS did not answer within ${seconds} seconds.`);
+    }
+    throw new Error(
+      res
+        ? `ARGUS answered with an error (${res.status}).`
+        : 'ARGUS cannot be reached.',
+    );
+  }
+  if (data?.offline) {
+    throw new Error('ARGUS is not running. Start it with: python run_api.py');
+  }
+  if (!res.ok || !data) {
+    const reason = typeof data?.detail === 'string' ? data.detail : data?.error;
+    throw new Error(reason || `ARGUS answered with an error (${res.status}).`);
+  }
+  return data;
+}
+
+/**
+ * Search for satellites. A failed search is told apart from an empty sky:
+ * it has `success: false` and the reason in `error`.
+ * @param {string} path
+ * @returns {Promise<Object>}
+ */
+async function discover(path) {
+  try {
+    const data = await ask(path, 90); // The source behind it is often slow
+    return data.success === false
+      ? { ...data, error: data.error || 'ARGUS gave no reason.' }
+      : data;
+  } catch (err) {
+    console.error(`[ARGUS] ${path} failed:`, err);
+    return { success: false, error: err.message, satellites: [] };
+  }
+}
+
 export const argusClient = {
   /**
    * Fetch consolidated satellite summary (Identity, Physical, Telemetry, Mission, Orbit Check).
@@ -46,7 +98,7 @@ export const argusClient = {
 
     try {
       const res = await fetch(`/api/argus/satellite/${id}/summary`, {
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(60000),
       });
       if (!res.ok) return null;
       const data = await res.json();
@@ -85,22 +137,16 @@ export const argusClient = {
   /**
    * Fetch evidence-grounded RAG intelligence report for a satellite.
    * @param {number|string} noradId
-   * @returns {Promise<string|null>}
+   * @returns {Promise<{report?: string, error?: string}>} The report, or why there is none
    */
   async getReport(noradId) {
-    const id = Number(noradId);
-    if (!Number.isFinite(id) || id <= 0) return null;
-
     try {
-      const res = await fetch(`/api/argus/satellite/${id}/report`, {
-        signal: AbortSignal.timeout(45000), // RAG generation can take 10-30s
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      return data?.report || null;
+      // A report takes more than a minute when the language model is busy
+      const { report } = await ask(`satellite/${noradId}/report`, 150);
+      return report ? { report } : { error: 'ARGUS sent an empty report.' };
     } catch (err) {
-      console.error(`[ARGUS] Report fetch for NORAD ${id} failed:`, err);
-      return null;
+      console.error(`[ARGUS] Report for NORAD ${noradId} failed:`, err);
+      return { error: err.message };
     }
   },
 
@@ -133,55 +179,28 @@ export const argusClient = {
    * Discover satellites overhead given coordinates.
    * @param {number} lat
    * @param {number} lon
-   * @returns {Promise<Object|null>}
+   * @returns {Promise<Object>} With `success: false` and `error` if the search failed
    */
-  async discoverOverhead(lat, lon) {
-    try {
-      const res = await fetch(`/api/argus/discover/above?latitude=${lat}&longitude=${lon}`, {
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (err) {
-      console.error('[ARGUS] Overhead discovery failed:', err);
-      return null;
-    }
+  discoverOverhead(lat, lon) {
+    return discover(`discover/above?latitude=${lat}&longitude=${lon}`);
   },
 
   /**
    * Discover satellites over a strategic POI (e.g. ladakh, loc, siachen).
    * @param {string} locationKey
-   * @returns {Promise<Object|null>}
+   * @returns {Promise<Object>} With `success: false` and `error` if the search failed
    */
-  async discoverStrategicLocation(locationKey) {
-    try {
-      const res = await fetch(`/api/argus/discover/location/${encodeURIComponent(locationKey)}`, {
-        signal: AbortSignal.timeout(20000),
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (err) {
-      console.error(`[ARGUS] Strategic discovery for ${locationKey} failed:`, err);
-      return null;
-    }
+  discoverStrategicLocation(locationKey) {
+    return discover(`discover/location/${encodeURIComponent(locationKey)}`);
   },
 
   /**
    * Discover adversary threat vectors over a strategic location.
    * @param {string} locationKey
-   * @returns {Promise<Object|null>}
+   * @returns {Promise<Object>} With `success: false` and `error` if the search failed
    */
-  async discoverThreats(locationKey) {
-    try {
-      const res = await fetch(`/api/argus/discover/threats/${encodeURIComponent(locationKey)}`, {
-        signal: AbortSignal.timeout(20000),
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (err) {
-      console.error(`[ARGUS] Threat discovery for ${locationKey} failed:`, err);
-      return null;
-    }
+  discoverThreats(locationKey) {
+    return discover(`discover/threats/${encodeURIComponent(locationKey)}`);
   },
 
   /**

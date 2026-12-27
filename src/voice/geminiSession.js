@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { argusClient } from '../services/argusClient.js';
+import { positionSpeech, scanPlace, scanSpeech } from './voiceCommands.js';
 import {
   ARGUS_CORRIDOR_LABELS,
   ARGUS_OVERHEAD_LABELS,
@@ -9,42 +10,10 @@ import {
   showArgusLabels,
 } from '../overlays/argusLabels.js';
 
-const AIRPORT_COORDINATES = {
-  delhi: { name: 'New Delhi (DEL)', iata: 'DEL', lat: 28.5562, lon: 77.1000 },
-  del: { name: 'New Delhi (DEL)', iata: 'DEL', lat: 28.5562, lon: 77.1000 },
-  'new delhi': { name: 'New Delhi (DEL)', iata: 'DEL', lat: 28.5562, lon: 77.1000 },
-  ahmedabad: { name: 'Ahmedabad (AMD)', iata: 'AMD', lat: 23.0734, lon: 72.6347 },
-  amd: { name: 'Ahmedabad (AMD)', iata: 'AMD', lat: 23.0734, lon: 72.6347 },
-  mumbai: { name: 'Mumbai (BOM)', iata: 'BOM', lat: 19.0896, lon: 72.8777 },
-  bom: { name: 'Mumbai (BOM)', iata: 'BOM', lat: 19.0896, lon: 72.8777 },
-  bangalore: { name: 'Bangalore (BLR)', iata: 'BLR', lat: 13.1986, lon: 77.7066 },
-  bengaluru: { name: 'Bangalore (BLR)', iata: 'BLR', lat: 13.1986, lon: 77.7066 },
-  blr: { name: 'Bangalore (BLR)', iata: 'BLR', lat: 13.1986, lon: 77.7066 },
-  hyderabad: { name: 'Hyderabad (HYD)', iata: 'HYD', lat: 17.2403, lon: 78.4294 },
-  hyd: { name: 'Hyderabad (HYD)', iata: 'HYD', lat: 17.2403, lon: 78.4294 },
-  kolkata: { name: 'Kolkata (CCU)', iata: 'CCU', lat: 22.6547, lon: 88.4467 },
-  ccu: { name: 'Kolkata (CCU)', iata: 'CCU', lat: 22.6547, lon: 88.4467 },
-  chennai: { name: 'Chennai (MAA)', iata: 'MAA', lat: 12.9941, lon: 80.1693 },
-  maa: { name: 'Chennai (MAA)', iata: 'MAA', lat: 12.9941, lon: 80.1693 },
-  pune: { name: 'Pune (PNQ)', iata: 'PNQ', lat: 18.5822, lon: 73.9197 },
-  pnq: { name: 'Pune (PNQ)', iata: 'PNQ', lat: 18.5822, lon: 73.9197 },
-  jaipur: { name: 'Jaipur (JAI)', iata: 'JAI', lat: 26.8242, lon: 75.8122 },
-  jai: { name: 'Jaipur (JAI)', iata: 'JAI', lat: 26.8242, lon: 75.8122 },
-  goa: { name: 'Goa (GOI)', iata: 'GOI', lat: 15.3808, lon: 73.8314 },
-  goi: { name: 'Goa (GOI)', iata: 'GOI', lat: 15.3808, lon: 73.8314 },
-  srinagar: { name: 'Srinagar (SXR)', iata: 'SXR', lat: 33.9871, lon: 74.7742 },
-  sxr: { name: 'Srinagar (SXR)', iata: 'SXR', lat: 33.9871, lon: 74.7742 },
-  leh: { name: 'Leh (IXL)', iata: 'IXL', lat: 34.1359, lon: 77.5465 },
-  ixl: { name: 'Leh (IXL)', iata: 'IXL', lat: 34.1359, lon: 77.5465 },
-  dubai: { name: 'Dubai (DXB)', iata: 'DXB', lat: 25.2532, lon: 55.3644 },
-  dxb: { name: 'Dubai (DXB)', iata: 'DXB', lat: 25.2532, lon: 55.3644 },
-  london: { name: 'London Heathrow (LHR)', iata: 'LHR', lat: 51.4700, lon: -0.4543 },
-  lhr: { name: 'London Heathrow (LHR)', iata: 'LHR', lat: 51.4700, lon: -0.4543 },
-  newyork: { name: 'New York JFK (JFK)', iata: 'JFK', lat: 40.6413, lon: -73.7781 },
-  jfk: { name: 'New York JFK (JFK)', iata: 'JFK', lat: 40.6413, lon: -73.7781 },
-};
+// The height of real flights is not known
+const ROUTE_LINE_ALTITUDE_M = 10000;
 
-function interpolateGreatCirclePoints(lon1, lat1, lon2, lat2, numPoints = 25, cruiseAltM = 10668) {
+function interpolateGreatCirclePoints(lon1, lat1, lon2, lat2, numPoints, peakAltM) {
   const toRad = Math.PI / 180;
   const toDeg = 180 / Math.PI;
   const phi1 = lat1 * toRad, lam1 = lon1 * toRad;
@@ -75,9 +44,9 @@ function interpolateGreatCirclePoints(lon1, lat1, lon2, lat2, numPoints = 25, cr
     const lat = Math.atan2(z, Math.sqrt(x*x + y*y)) * toDeg;
     const lon = Math.atan2(y, x) * toDeg;
 
-    // Flight profile: climb, cruise at FL350, descent
+    // Raised above the ground only so that the line can be seen
     const altProfile = Math.sin(f * Math.PI);
-    const altM = Math.min(cruiseAltM, cruiseAltM * altProfile * 1.6);
+    const altM = Math.min(peakAltM, peakAltM * altProfile * 1.6);
 
     airwayPositions.push(Cesium.Cartesian3.fromDegrees(lon, lat, altM));
     groundPositions.push(Cesium.Cartesian3.fromDegrees(lon, lat, 0));
@@ -163,8 +132,10 @@ export function createGeminiVoiceSession({
       }
     }
 
-    if (err) console.warn(`[GeminiVoice] Action execution note for "${name}":`, err);
-    return result;
+    return {
+      ok: false,
+      error: err?.message || 'The globe is not ready for commands yet.',
+    };
   }
 
   const SpeechRecognition =
@@ -313,46 +284,9 @@ export function createGeminiVoiceSession({
         }
       }
 
-      // Safety net: detect explicit Starlink or ISS commands if Gemini returned null action
-      const lowerPrompt = promptText.toLowerCase();
-      if (!data.action) {
-        if (lowerPrompt.includes('starlink') && (lowerPrompt.includes('display') || lowerPrompt.includes('show') || lowerPrompt.includes('all') || lowerPrompt.includes('orbit'))) {
-          data.action = 'set_satellite_catalog';
-          data.args = { catalog: 'dense', constellation: 'starlink' };
-        } else if (lowerPrompt.includes('iss') || lowerPrompt.includes('space station')) {
-          data.action = 'track_entity';
-          data.args = { entityId: '25544', query: '25544', layerId: 'satellites', name: 'ISS', requestLocation: true };
-        } else if (
-          (lowerPrompt.includes('delhi') && lowerPrompt.includes('ahmedabad')) ||
-          (lowerPrompt.includes('flight') && (lowerPrompt.includes('from') || lowerPrompt.includes('to')))
-        ) {
-          data.action = 'mark_flight_route';
-          data.args = { origin: 'Delhi', destination: 'Ahmedabad' };
-        } else if (
-          lowerPrompt.includes('active fire') ||
-          lowerPrompt.includes('active fires') ||
-          (lowerPrompt.includes('fire') && (lowerPrompt.includes('globe') || lowerPrompt.includes('world') || lowerPrompt.includes('show')))
-        ) {
-          data.action = 'show_active_fires';
-          data.args = { scope: 'global' };
-        } else if (
-          lowerPrompt.includes('layer') &&
-          (lowerPrompt.includes('start') || lowerPrompt.includes('enable') || lowerPrompt.includes('turn on') || lowerPrompt.includes('stop') || lowerPrompt.includes('disable') || lowerPrompt.includes('turn off'))
-        ) {
-          const isOff = lowerPrompt.includes('stop') || lowerPrompt.includes('disable') || lowerPrompt.includes('turn off');
-          let target = 'flights';
-          if (lowerPrompt.includes('sat')) target = 'satellites';
-          else if (lowerPrompt.includes('fire') || lowerPrompt.includes('firm')) target = 'local-firms';
-          else if (lowerPrompt.includes('weather') || lowerPrompt.includes('radar')) target = 'weather-radar';
-          else if (lowerPrompt.includes('ship') || lowerPrompt.includes('vessel') || lowerPrompt.includes('ais')) target = 'ais-live-vessels';
-          else if (lowerPrompt.includes('quake') || lowerPrompt.includes('seismic')) target = 'earthquakes';
-          data.action = 'set_layer_visibility';
-          data.args = { layerId: target, enabled: !isOff, visible: !isOff };
-        }
-      }
-
       // Execute action if determined by Gemini
       let actionCallId = null;
+      let failure = null; // Why the command did not work, for the user
       if (data.action) {
         actionCallId = 'argus-call-' + Date.now();
         emit({
@@ -366,39 +300,8 @@ export function createGeminiVoiceSession({
         let actionResult = null;
         try {
           if (data.action === 'argus_scan') {
-            const rawLoc = String(data.args?.location || 'delhi').toLowerCase().trim();
-
-            // 1. Normalize strategic location key & display name
-            let locKey = 'delhi';
-            let locQuery = 'New Delhi';
-            if (rawLoc.includes('delhi')) {
-              locKey = 'delhi';
-              locQuery = 'New Delhi';
-            } else if (rawLoc.includes('ladakh') || rawLoc.includes('leh')) {
-              locKey = 'ladakh';
-              locQuery = 'Ladakh';
-            } else if (rawLoc.includes('siachen')) {
-              locKey = 'siachen';
-              locQuery = 'Siachen Glacier';
-            } else if (rawLoc.includes('loc') || rawLoc.includes('kashmir') || rawLoc.includes('srinagar')) {
-              locKey = 'loc';
-              locQuery = 'Srinagar';
-            } else if (rawLoc.includes('mumbai') || rawLoc.includes('bombay')) {
-              locKey = 'mumbai';
-              locQuery = 'Mumbai';
-            } else if (rawLoc.includes('andaman') || rawLoc.includes('malacca')) {
-              locKey = 'andaman';
-              locQuery = 'Port Blair';
-            } else if (rawLoc.includes('vizag') || rawLoc.includes('visakhapatnam')) {
-              locKey = 'vizag';
-              locQuery = 'Visakhapatnam';
-            } else if (rawLoc.includes('ocean') || rawLoc.includes('ior')) {
-              locKey = 'indian_ocean';
-              locQuery = 'Indian Ocean';
-            } else {
-              locKey = rawLoc;
-              locQuery = data.args?.location || rawLoc;
-            }
+            // 1. Strategic location key & display name
+            const { key: locKey, query: locQuery } = scanPlace(data.args.location);
 
             // 2. Ensure satellites layer is active and visible
             try {
@@ -427,18 +330,15 @@ export function createGeminiVoiceSession({
               console.warn('[GeminiVoice] ARGUS discovery failed:', scanErr);
             }
 
-            // Fallback to coordinates from fly_to_location if strategic scan has no satellites
-            if (!scanRes?.satellites || scanRes.satellites.length === 0) {
-              const flyLat = actionResult?.latitude;
-              const flyLon = actionResult?.longitude;
-              if (Number.isFinite(flyLat) && Number.isFinite(flyLon)) {
-                try {
-                  scanRes = await argusClient.discoverOverhead(flyLat, flyLon);
-                } catch (coordErr) {
-                  console.warn('[GeminiVoice] Coordinate discovery fallback error:', coordErr);
-                }
-              }
+            // A place ARGUS does not know can still be scanned where the map search found it.
+            // ARGUS names its method in every answer, and the location once it knows the place.
+            const flyLat = actionResult?.latitude;
+            const flyLon = actionResult?.longitude;
+            const hasFlyPoint = Number.isFinite(flyLat) && Number.isFinite(flyLon);
+            if (scanRes?.success === false && scanRes.method && !scanRes.location && hasFlyPoint) {
+              scanRes = await argusClient.discoverOverhead(flyLat, flyLon);
             }
+            const scanFailed = !scanRes || scanRes.success === false;
 
             // 5. Expand & update the ARGUS Panel UI in the right rail
             const poiSelect = document.getElementById('argus-poi-select');
@@ -452,7 +352,6 @@ export function createGeminiVoiceSession({
             }
 
             const satsFound = scanRes?.satellites || [];
-            const count = scanRes?.total_found || satsFound.length;
             const noradList = satsFound.map((s) => s.norad_id);
 
             // Isolate airspace so only scanned satellites are shown on globe
@@ -467,6 +366,13 @@ export function createGeminiVoiceSession({
               } else if (mgr?.setLayerParams) {
                 mgr.setLayerParams('satellites', { isolatedNorads: noradList });
               }
+            }
+
+            if (poiResults && satsFound.length === 0) {
+              poiResults.style.display = 'block';
+              poiResults.textContent = scanFailed
+                ? `Scan failed: ${scanRes?.error || 'ARGUS did not answer.'}`
+                : 'No satellites detected in overhead corridor.';
             }
 
             if (poiResults && satsFound.length > 0) {
@@ -545,11 +451,12 @@ export function createGeminiVoiceSession({
               toRemove.forEach((ent) => cesViewer.entities.remove(ent));
               clearArgusLabels(ARGUS_OVERHEAD_LABELS);
 
-              const centerLat = scanRes?.location?.latitude ?? (satsFound[0]?.latitude ?? 28.6139);
-              const centerLon = scanRes?.location?.longitude ?? (satsFound[0]?.longitude ?? 77.2090);
+              const centerLat = scanRes?.location?.latitude ?? flyLat;
+              const centerLon = scanRes?.location?.longitude ?? flyLon;
+              const hasCenter = Number.isFinite(centerLat) && Number.isFinite(centerLon);
 
               // Add glowing radar scanning perimeter on the ground
-              cesViewer.entities.add({
+              if (hasCenter && !scanFailed) cesViewer.entities.add({
                 name: `ARGUS Airspace: ${locQuery}`,
                 position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat, 0),
                 ellipse: {
@@ -567,8 +474,8 @@ export function createGeminiVoiceSession({
               const topSats = satsFound.slice(0, 25);
               const satLabels = [];
               for (const sat of topSats) {
-                if (Number.isFinite(sat.latitude) && Number.isFinite(sat.longitude)) {
-                  const satAltM = (sat.altitude_km || 500) * 1000;
+                if (hasCenter && [sat.latitude, sat.longitude, sat.altitude_km].every(Number.isFinite)) {
+                  const satAltM = sat.altitude_km * 1000;
                   const satPos = Cesium.Cartesian3.fromDegrees(sat.longitude, sat.latitude, satAltM);
                   const isPrime = primeSat && sat.norad_id === primeSat.norad_id;
                   satLabels.push(overheadLabel(sat, satPos, isPrime));
@@ -610,10 +517,15 @@ export function createGeminiVoiceSession({
               trackAndDisplaySat(primeNorad, primeSat.name);
 
               const primeName = primeSat.name || `NORAD ${primeNorad}`;
-              const primeAlt = Math.round(primeSat.altitude_km || 500);
-              data.speech = `Airspace scan for ${locQuery}: flagged ${count} satellites overhead. Locking tracking on ${primeName} at ${primeAlt} kilometers.`;
+              const primeAlt = Number.isFinite(primeSat.altitude_km)
+                ? ` at ${Math.round(primeSat.altitude_km)} kilometers`
+                : '';
+              data.speech = scanSpeech(locQuery, scanRes);
+              data.speech += ` Locking tracking on ${primeName}${primeAlt}.`;
+            } else if (scanFailed) {
+              failure = `the scan of ${locQuery} failed. ${scanRes?.error || 'ARGUS did not answer.'}`;
             } else {
-              data.speech = `Scanned ${locQuery} airspace. No active satellites currently in direct overhead corridor.`;
+              data.speech = scanSpeech(locQuery, scanRes);
             }
           } else if (data.action === 'set_satellite_catalog' || data.action === 'show_constellation') {
             const targetCatalog = data.args?.catalog || 'dense';
@@ -691,19 +603,16 @@ export function createGeminiVoiceSession({
               ? 'Displaying all Starlink satellites in dense orbital shell across the globe.'
               : 'Switched satellites layer to core catalog.';
           } else if (data.action === 'track_entity') {
-            const rawEntityId = data.args?.entityId || data.args?.query || '';
-            const isIss = String(rawEntityId).toLowerCase().includes('iss') ||
-                          String(rawEntityId) === '25544' ||
-                          String(promptText).toLowerCase().includes('iss') ||
-                          String(promptText).toLowerCase().includes('space station');
-            const noradId = isIss ? 25544 : (Number(rawEntityId) || null);
-            const queryVal = isIss ? '25544' : String(rawEntityId || data.args?.query || '');
+            const queryVal = String(data.args?.entityId || data.args?.query || '');
+            // Only a number of the satellite layer is a NORAD number
+            const noradId =
+              data.args?.layerId === 'satellites' ? Number(queryVal) || null : null;
 
             const mgr = getDataManager();
             const cesViewer = getViewer();
 
             // Ensure satellites layer is active and visible
-            const isSatLayer = (data.args?.layerId === 'satellites') || !!noradId || isIss;
+            const isSatLayer = data.args?.layerId === 'satellites';
             if (isSatLayer) {
               try {
                 if (mgr?.setEnabled) {
@@ -730,7 +639,7 @@ export function createGeminiVoiceSession({
 
             // Lock camera and track on 3D globe & trigger ARGUS panel
             if (noradId) {
-              trackAndDisplaySat(noradId, isIss ? 'ISS (ZARYA)' : '');
+              trackAndDisplaySat(noradId, data.args?.name || '');
             }
 
             const tele = data.args?.telemetry;
@@ -740,7 +649,7 @@ export function createGeminiVoiceSession({
                   destination: Cesium.Cartesian3.fromDegrees(
                     tele.longitude,
                     tele.latitude,
-                    Math.max(1200000, ((tele.altitudeKm || 420) + 1200) * 1000)
+                    Math.max(1200000, (tele.altitudeKm + 1200) * 1000)
                   ),
                   duration: 2.2,
                 });
@@ -759,46 +668,28 @@ export function createGeminiVoiceSession({
               console.warn('[GeminiVoice] executeAction track_entity notice:', trackErr);
             }
 
-            // If user asked for location or queried ISS, obtain real-time coordinates
-            if (noradId) {
-              let satPos = null;
-              if (satLayer && typeof satLayer.findByQuery === 'function') {
-                satPos = satLayer.findByQuery(noradId);
-              }
-
-              const lat = Number.isFinite(satPos?.latitude) ? satPos.latitude : tele?.latitude;
-              const lon = Number.isFinite(satPos?.longitude) ? satPos.longitude : tele?.longitude;
-              const altKm = Number.isFinite(satPos?.altitudeM)
-                ? Math.round(satPos.altitudeM / 1000)
-                : (Number.isFinite(tele?.altitudeKm) ? Math.round(tele.altitudeKm) : null);
-              const speed = satPos?.speedKmS
-                ? `${satPos.speedKmS.toFixed(2)} km/s`
-                : (tele?.velocityKmS ? `${tele.velocityKmS.toFixed(2)} km/s` : null);
-
-              if (Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(altKm)) {
-                const latDir = lat >= 0 ? 'North' : 'South';
-                const lonDir = lon >= 0 ? 'East' : 'West';
-                const nameStr = isIss ? 'The International Space Station' : (satPos?.name || data.args?.name || `Satellite ${noradId}`);
-                const speedPhrase = speed ? `, moving at ${speed}` : '';
-                data.speech = `${nameStr} is currently at latitude ${Math.abs(lat).toFixed(2)} degrees ${latDir}, longitude ${Math.abs(lon).toFixed(2)} degrees ${lonDir}, altitude ${altKm} kilometers${speedPhrase}. Camera locked.`;
-              }
+            // Say where it is, from the globe or else from the server
+            const satPos = noradId ? satLayer?.findByQuery?.(noradId) : null;
+            const position = Number.isFinite(satPos?.latitude) && Number.isFinite(satPos?.longitude)
+              ? {
+                  latitude: satPos.latitude,
+                  longitude: satPos.longitude,
+                  altitudeKm: Number.isFinite(satPos.altitudeM) ? satPos.altitudeM / 1000 : null,
+                  velocityKmS: satPos.speedKmS,
+                }
+              : tele;
+            if (position) {
+              const name = data.args?.name || satPos?.name || `Satellite ${noradId}`;
+              data.speech = positionSpeech({ ...position, name });
+              if (actionResult?.ok !== false) data.speech += ' Camera locked.';
+            } else if (actionResult?.ok === false) {
+              failure = actionResult.error || `${queryVal} was not found.`;
+            } else {
+              data.speech = `Tracking ${actionResult?.label || data.args?.name || queryVal}.`;
             }
           } else if (data.action === 'set_layer_visibility') {
-            const rawId = String(data.args?.layerId || 'flights').toLowerCase().trim();
-            const isEnabled = data.args?.enabled !== undefined
-              ? Boolean(data.args.enabled)
-              : (data.args?.visible !== undefined ? Boolean(data.args.visible) : true);
-
-            // Normalize aliases to catalog layer IDs
-            let targetId = rawId;
-            if (rawId.includes('fire') || rawId.includes('firm')) targetId = 'local-firms';
-            else if (rawId.includes('flight') || rawId.includes('plane') || rawId.includes('aircraft') || rawId.includes('air')) targetId = 'flights';
-            else if (rawId.includes('sat')) targetId = 'satellites';
-            else if (rawId.includes('ship') || rawId.includes('vessel') || rawId.includes('ais') || rawId.includes('boat')) targetId = 'ais-live-vessels';
-            else if (rawId.includes('weather') || rawId.includes('radar') || rawId.includes('rain')) targetId = 'weather-radar';
-            else if (rawId.includes('quake') || rawId.includes('seismic')) targetId = 'earthquakes';
-            else if (rawId.includes('cctv') || rawId.includes('cam')) targetId = 'cctv';
-            else if (rawId.includes('military')) targetId = 'military';
+            const targetId = data.args.layerId;
+            const isEnabled = data.args.enabled;
 
             const mgr = getDataManager();
             const cesViewer = getViewer();
@@ -855,6 +746,9 @@ export function createGeminiVoiceSession({
               'cctv': 'Surveillance cameras layer',
             };
             const friendlyName = displayNames[targetId] || `${targetId} layer`;
+            if (actionResult?.ok === false && mgr?.isEnabled?.(targetId) !== isEnabled) {
+              failure = actionResult.error || `${friendlyName} did not change.`;
+            }
             data.speech = `${friendlyName} is now ${isEnabled ? 'enabled and active' : 'disabled'} on the globe.`;
           } else if (data.action === 'show_active_fires') {
             const mgr = getDataManager();
@@ -929,44 +823,14 @@ export function createGeminiVoiceSession({
             } else if (fireCount > 0) {
               data.speech = `NASA FIRMS active fire satellite layer enabled. Mapped ${fireCount} active thermal anomaly hotspots across the globe.`;
             } else {
-              data.speech = 'NASA FIRMS satellite thermal anomaly layer enabled globally. Scanning live infrared hotspot telemetry across Earth.';
+              data.speech = 'The NASA FIRMS active fire layer is on, but it has no fire data yet.';
             }
           } else if (data.action === 'mark_flight_route') {
-            const rawOrig = String(data.args?.origin || 'delhi').toLowerCase().trim();
-            const rawDest = String(data.args?.destination || 'ahmedabad').toLowerCase().trim();
-
-            const origEntry = AIRPORT_COORDINATES[rawOrig] ||
-              Object.entries(AIRPORT_COORDINATES).find(([k]) => rawOrig.includes(k) || k.includes(rawOrig))?.[1] ||
-              AIRPORT_COORDINATES['delhi'];
-            const destEntry = AIRPORT_COORDINATES[rawDest] ||
-              Object.entries(AIRPORT_COORDINATES).find(([k]) => rawDest.includes(k) || k.includes(rawDest))?.[1] ||
-              AIRPORT_COORDINATES['ahmedabad'];
-
-            const origLat = origEntry.lat;
-            const origLon = origEntry.lon;
-            const destLat = destEntry.lat;
-            const destLon = destEntry.lon;
-
-            // 1. Calculate Great-Circle distance (km) and initial bearing (deg)
-            const R = 6371;
-            const toRad = Math.PI / 180;
-            const dLat = (destLat - origLat) * toRad;
-            const dLon = (destLon - origLon) * toRad;
-            const lat1 = origLat * toRad;
-            const lat2 = destLat * toRad;
-            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                      Math.cos(lat1) * Math.cos(lat2) *
-                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            const distanceKm = Math.round(R * c);
-
-            const y = Math.sin(dLon) * Math.cos(lat2);
-            const x = Math.cos(lat1) * Math.sin(lat2) -
-                      Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-            const bearingDeg = Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360);
-
-            const midLat = Number(((origLat + destLat) / 2).toFixed(4));
-            const midLon = Number(((origLon + destLon) / 2).toFixed(4));
+            // Calculated by voiceCommands.js; without two known airports there is no route
+            const { from: origEntry, to: destEntry, distanceKm, bearingDeg, midpoint } = data.args;
+            const { lat: origLat, lon: origLon } = origEntry;
+            const { lat: destLat, lon: destLon } = destEntry;
+            const { lat: midLat, lon: midLon } = midpoint;
 
             const mgr = getDataManager();
             const cesViewer = getViewer();
@@ -1027,7 +891,7 @@ export function createGeminiVoiceSession({
                 destLon,
                 destLat,
                 30,
-                10668 // FL350 = 35,000 ft = 10,668 meters
+                ROUTE_LINE_ALTITUDE_M,
               );
 
               // 4a. Origin Airport Pin (DEL)
@@ -1058,7 +922,7 @@ export function createGeminiVoiceSession({
                 _flightCorridorEntity: true,
               });
 
-              // 4c. 3D Airway Corridor High-Altitude Polyline (FL350)
+              // 4c. 3D Airway Corridor Polyline
               cesViewer.entities.add({
                 name: `Airway Corridor: ${origEntry.iata} to ${destEntry.iata}`,
                 polyline: {
@@ -1098,8 +962,8 @@ export function createGeminiVoiceSession({
                   accent: '#4ade80',
                 },
                 {
-                  position: Cesium.Cartesian3.fromDegrees(midLon, midLat, 10668),
-                  title: 'AIRWAY CORRIDOR · FL350',
+                  position: Cesium.Cartesian3.fromDegrees(midLon, midLat, ROUTE_LINE_ALTITUDE_M),
+                  title: 'SHORTEST ROUTE',
                   details: [`${distanceKm} km · HDG ${bearingDeg}°`],
                   accent: '#facc15',
                 },
@@ -1108,7 +972,7 @@ export function createGeminiVoiceSession({
               // 4e. Midpoint Airway Waypoint
               cesViewer.entities.add({
                 name: `Corridor Waypoint: ${origEntry.iata}-${destEntry.iata}`,
-                position: Cesium.Cartesian3.fromDegrees(midLon, midLat, 10668),
+                position: Cesium.Cartesian3.fromDegrees(midLon, midLat, ROUTE_LINE_ALTITUDE_M),
                 point: {
                   pixelSize: 10,
                   color: Cesium.Color.fromCssColorString('#facc15'),
@@ -1142,16 +1006,16 @@ export function createGeminiVoiceSession({
 
             // 6. Speak genuine calculated response
             if (corridorAircraftCount > 0) {
-              const callsignStr = activeCallsigns.length > 0 ? `, including flights ${activeCallsigns.join(', ')}` : '';
-              data.speech = `Airway corridor from ${origEntry.name} to ${destEntry.name} active. Great-circle distance is ${distanceKm} kilometers, heading ${bearingDeg} degrees. Cruising airway FL350 charted on globe with ${corridorAircraftCount} active aircraft in transit${callsignStr}.`;
-            } else {
-              data.speech = `Airway corridor from ${origEntry.name} to ${destEntry.name} charted. Great-circle distance is ${distanceKm} kilometers, heading ${bearingDeg} degrees. Cruising airway FL350 marked on globe with live radar tracking active.`;
+              const callsignStr = activeCallsigns.length > 0 ? `, including ${activeCallsigns.join(', ')}` : '';
+              data.speech += ` ${corridorAircraftCount} aircraft are around this route now${callsignStr}. They may be flying elsewhere.`;
             }
           } else if (data.action === 'satellite_overpass') {
-            const noradId = data.args?.norad_id || (String(data.args?.satellite_query || '').toLowerCase().includes('iss') ? 25544 : 25544);
-            const loc = data.args?.location || { name: 'Ground Location', lat: 28.6139, lon: 77.2090 };
-            const passes = data.args?.passes || [];
-            const satName = data.args?.satellite_query || (noradId === 25544 ? 'ISS (ZARYA)' : `SAT-${noradId}`);
+            const {
+              norad_id: noradId,
+              satellite_query: satName,
+              location: loc,
+              passes,
+            } = data.args;
 
             // 1. Ensure satellites layer is active
             try {
@@ -1238,7 +1102,7 @@ export function createGeminiVoiceSession({
               const elClass = maxEl >= 60 ? 'HIGH' : maxEl >= 30 ? 'MED' : 'LOW';
 
               displayLines.push(`TARGET: ${satName.toUpperCase()} (NORAD ${noradId})`);
-              displayLines.push(`OBSERVER: ${loc.name.toUpperCase()} (${loc.lat.toFixed(2)}°N, ${loc.lon.toFixed(2)}°E)`);
+              displayLines.push(`OBSERVER: ${loc.name.toUpperCase()} (${Math.abs(loc.lat).toFixed(2)}°${loc.lat < 0 ? 'S' : 'N'}, ${Math.abs(loc.lon).toFixed(2)}°${loc.lon < 0 ? 'W' : 'E'})`);
               displayLines.push(`AOS: ${dateStr} at ${aosTime} IST`);
               displayLines.push(`MAX ELEVATION: ${maxEl}° [${elClass} PASS, AZ ${Math.round(p.tca_azimuth_deg)}°]`);
               displayLines.push(`WINDOW: ${durM}m ${durS}s (LOS ${losTime})`);
@@ -1248,7 +1112,7 @@ export function createGeminiVoiceSession({
             } else {
               displayLines.push(`TARGET: ${satName.toUpperCase()} (NORAD ${noradId})`);
               displayLines.push(`OBSERVER: ${loc.name.toUpperCase()}`);
-              displayLines.push('STATUS: No visible passes within 48h horizon');
+              displayLines.push('STATUS: Not above 5° within 48h');
             }
 
             actionResult = {
@@ -1264,9 +1128,13 @@ export function createGeminiVoiceSession({
             };
           } else {
             actionResult = await executeAction(data.action, data.args);
+            if (actionResult?.ok === false) {
+              failure = actionResult.error || 'the globe did not accept the command.';
+            }
           }
         } catch (actionErr) {
           console.warn('[GeminiVoice] Action execution warning:', actionErr);
+          failure = actionErr.message;
         }
 
         emit({
@@ -1275,7 +1143,8 @@ export function createGeminiVoiceSession({
           name: data.action,
           result: {
             ...actionResult,
-            ok: actionResult?.ok !== false,
+            ok: !failure,
+            ...(failure && { error: failure }),
             display: {
               title: actionResult?.display?.title || (data.action || 'ACTION').replace(/_/g, ' ').toUpperCase(),
               lines: (actionResult?.display?.lines && actionResult.display.lines.length)
@@ -1287,7 +1156,9 @@ export function createGeminiVoiceSession({
       }
 
       // Display and speak assistant reply
-      const replySpeech = data.speech || 'Action executed successfully.';
+      const replySpeech = failure
+        ? `That did not work: ${failure}`
+        : data.speech || 'Done.';
       emit({
         type: 'transcript',
         role: 'assistant',

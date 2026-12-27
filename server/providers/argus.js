@@ -32,7 +32,8 @@ export function argusProxy() {
             Accept: 'application/json',
             'Content-Type': req.headers['content-type'] || 'application/json',
           },
-          signal: AbortSignal.timeout(60000), // 60s timeout for deep ML/RAG
+          // Longer than the browser waits, so that the browser decides (argusClient.js)
+          signal: AbortSignal.timeout(180000),
         };
 
         if (bodyBuffer && (req.method === 'POST' || req.method === 'PUT')) {
@@ -53,7 +54,7 @@ export function argusProxy() {
         const isOffline =
           error.cause?.code === 'ECONNREFUSED' ||
           error.message?.includes('fetch failed');
-        const status = isOffline ? 503 : 500;
+        const status = isOffline ? 503 : 504;
         const payload = JSON.stringify({
           ok: false,
           offline: isOffline,

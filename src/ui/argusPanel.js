@@ -49,9 +49,9 @@ export function createArgusPanel({
         <div class="argus-preset-chips" style="display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap;">
           <button type="button" class="argus-chip-btn" data-norad="25544" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">ISS (25544)</button>
           <button type="button" class="argus-chip-btn" data-norad="48274" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">TIANGONG (48274)</button>
-          <button type="button" class="argus-chip-btn" data-norad="43053" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">YAOGAN-30 (43053)</button>
+          <button type="button" class="argus-chip-btn" data-norad="42945" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">YAOGAN-30 02A (42945)</button>
           <button type="button" class="argus-chip-btn" data-norad="44804" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">CARTOSAT-3 (44804)</button>
-          <button type="button" class="argus-chip-btn" data-norad="53883" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">STARLINK (53883)</button>
+          <button type="button" class="argus-chip-btn" data-norad="44714" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">STARLINK-1008 (44714)</button>
         </div>
       </div>
 
@@ -253,14 +253,20 @@ export function createArgusPanel({
   }
 
   // Load satellite profile
+  let latestRequest = 0;
   async function loadSatellite(noradId) {
-    try {
-      const summary = await argusClient.getSummary(noradId);
-      // Without a summary, clear the card instead of leaving the previous satellite's data.
-      updateTarget(summary ?? { norad_id: noradId });
-    } catch (err) {
-      console.warn(`[ARGUS] Failed to load satellite ${noradId}:`, err);
-    }
+    const request = ++latestRequest;
+    const summary = await argusClient.getSummary(noradId);
+    // A slow answer must not replace the satellite that was chosen after it
+    if (destroyed || request !== latestRequest) return;
+    // Without a summary, clear the card instead of leaving the previous satellite's data.
+    updateTarget(
+      summary ?? {
+        norad_id: noradId,
+        anomaly_explanation: 'ARGUS sent no data for this object.',
+        orbit_group_explanation: 'ARGUS sent no data for this object.',
+      },
+    );
   }
   loadSatellite(25544);
 
@@ -324,6 +330,14 @@ export function createArgusPanel({
     }
   });
 
+  function showScanMessage(text, color) {
+    poiResults.style.display = 'block';
+    poiResults.innerHTML = '<div style="font-size: 10px; padding: 4px;"></div>';
+    const message = poiResults.querySelector('div');
+    message.style.color = color;
+    message.textContent = text;
+  }
+
   // Strategic Scan Button
   scanBtn.addEventListener('click', async () => {
     const locKey = poiSelect.value;
@@ -344,6 +358,11 @@ export function createArgusPanel({
       const res = await argusClient.discoverStrategicLocation(locKey);
       scanBtn.textContent = 'SCAN';
       scanBtn.disabled = false;
+
+      if (!res || res.success === false) {
+        showScanMessage(`Scan failed: ${res?.error || 'ARGUS did not answer.'}`, '#ef4444');
+        return;
+      }
 
       // Extract coordinates: discovery endpoint returns location.latitude/longitude
       const lat = res?.location?.latitude ?? res?.coordinates?.[0];
@@ -447,9 +466,8 @@ export function createArgusPanel({
         }
       }
 
-      if (!res || !norads || norads.length === 0) {
-        poiResults.style.display = 'block';
-        poiResults.innerHTML = '<div style="color: #94a3b8; font-size: 10px; padding: 4px;">No satellites detected in overhead corridor.</div>';
+      if (norads.length === 0) {
+        showScanMessage('No satellites detected in overhead corridor.', '#94a3b8');
         return;
       }
 
@@ -554,6 +572,7 @@ export function createArgusPanel({
 
     } catch (err) {
       console.error('[ARGUS] Scan failed:', err);
+      showScanMessage(`Scan failed: ${err.message}`, '#ef4444');
       scanBtn.textContent = 'SCAN';
       scanBtn.disabled = false;
     }
@@ -567,15 +586,14 @@ export function createArgusPanel({
     reportBody.style.display = 'block';
     reportBody.textContent = 'Retrieving multi-source facts, propagating SGP4 state vector, computing ML feature embeddings, and generating grounded briefing...';
 
-    const report = await argusClient.getReport(activeSatelliteId);
+    const askedId = activeSatelliteId;
+    const { report, error } = await argusClient.getReport(askedId);
     isGeneratingReport = false;
     reportBtn.innerHTML = '<span>GENERATE AI BRIEFING</span>';
 
-    if (report) {
-      reportBody.textContent = report;
-    } else {
-      reportBody.textContent = 'Intelligence report generation timed out. Ensure GEMINI_API_KEY or local Ollama is active.';
-    }
+    // The report belongs to the satellite it was asked for, not to one chosen since
+    if (destroyed || askedId !== activeSatelliteId) return;
+    reportBody.textContent = report || `No report: ${error}`;
   });
 
   // Global listener for satellite tracking events

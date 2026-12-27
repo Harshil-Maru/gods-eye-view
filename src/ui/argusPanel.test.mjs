@@ -6,7 +6,7 @@ import { createArgusPanel } from './argusPanel.js';
 /** Just enough of a DOM: every selector gets one element of its own. */
 function fakeContainer() {
   const elements = new Map();
-  return {
+  const api = {
     innerHTML: '',
     querySelector(selector) {
       if (!elements.has(selector)) {
@@ -14,13 +14,18 @@ function fakeContainer() {
           textContent: '',
           value: '',
           style: {},
-          addEventListener() {},
+          listeners: {},
+          addEventListener(type, listener) {
+            this.listeners[type] = listener;
+          },
+          querySelector: (inner) => api.querySelector(`${selector} ${inner}`),
         });
       }
       return elements.get(selector);
     },
     querySelectorAll: () => [],
   };
+  return api;
 }
 
 async function panelFor(t, summary) {
@@ -134,4 +139,102 @@ test('the group says so when there is no result', async (t) => {
     element('#argus-group-explanation').textContent,
     'No result for this object.',
   );
+});
+
+test('the preset buttons open satellites that are in orbit', () => {
+  const container = fakeContainer();
+  const { window } = globalThis;
+  globalThis.window = new EventTarget();
+  createArgusPanel({ container }).destroy();
+  globalThis.window = window;
+  const presets = [
+    ...container.innerHTML.matchAll(/data-norad="(\d+)"[^>]*>([^<]+)</g),
+  ];
+  // As listed by CelesTrak on 27 December 2026
+  assert.deepEqual(
+    presets.map(([, id, name]) => [Number(id), name]),
+    [
+      [25544, 'ISS (25544)'],
+      [48274, 'TIANGONG (48274)'],
+      [42945, 'YAOGAN-30 02A (42945)'],
+      [44804, 'CARTOSAT-3 (44804)'],
+      [44714, 'STARLINK-1008 (44714)'],
+    ],
+  );
+});
+
+async function scanMessage(t, answer) {
+  const element = await panelFor(t, { norad_id: 25544 });
+  t.mock.method(argusClient, 'discoverStrategicLocation', async () => answer);
+  await element('#argus-scan-btn').listeners.click();
+  assert.equal(element('#argus-scan-btn').disabled, false);
+  return element('#argus-poi-results div').textContent;
+}
+
+test('a failed scan says why and does not look like an empty sky', async (t) => {
+  assert.equal(
+    await scanMessage(t, {
+      success: false,
+      error: 'N2YO timed out',
+      satellites: [],
+    }),
+    'Scan failed: N2YO timed out',
+  );
+});
+
+test('an empty sky is shown as one', async (t) => {
+  assert.equal(
+    await scanMessage(t, { success: true, satellites: [], norad_ids: [] }),
+    'No satellites detected in overhead corridor.',
+  );
+});
+
+test('a missing report shows the reason', async (t) => {
+  const element = await panelFor(t, { norad_id: 25544 });
+  t.mock.method(argusClient, 'getReport', async () => ({
+    error: 'ARGUS is not running.',
+  }));
+  await element('#argus-generate-report-btn').listeners.click();
+  assert.equal(
+    element('#argus-report-body').textContent,
+    'No report: ARGUS is not running.',
+  );
+});
+
+test('a slow answer does not replace the satellite chosen after it', async (t) => {
+  const { window } = globalThis;
+  globalThis.window = new EventTarget();
+  const answers = new Map();
+  t.mock.method(argusClient, 'getSpaceWeather', async () => null);
+  t.mock.method(
+    argusClient,
+    'getSummary',
+    (id) => new Promise((resolve) => answers.set(id, resolve)),
+  );
+  t.mock.method(
+    argusClient,
+    'getReport',
+    () => new Promise((resolve) => answers.set('report', resolve)),
+  );
+  const container = fakeContainer();
+  const panel = createArgusPanel({ container });
+  t.after(() => {
+    panel.destroy();
+    globalThis.window = window;
+  });
+  const element = (id) => container.querySelector(id);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  panel.loadSatellite(48274);
+  answers.get(48274)({ norad_id: 48274, name: 'CSS' });
+  await settle();
+  answers.get(25544)({ norad_id: 25544, name: 'ISS' });
+  await settle();
+  assert.equal(element('#argus-sat-name').textContent, 'CSS');
+
+  element('#argus-generate-report-btn').listeners.click();
+  panel.updateTarget({ norad_id: 44804, name: 'CARTOSAT-3' });
+  answers.get('report')({ report: 'About the CSS' });
+  await settle();
+  assert.notEqual(element('#argus-report-body').textContent, 'About the CSS');
 });
