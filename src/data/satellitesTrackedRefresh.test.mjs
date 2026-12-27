@@ -340,14 +340,14 @@ test('ISS overlay entry retains the native distance scale and source text', () =
   assert.equal(entry.horizonCull, true);
 });
 
-test('the lines from ARGUS stay on the tracked label when the altitude changes', async (t) => {
+async function argusLinesStayOnTheLabel(t, given, missionShown) {
   t.mock.method(argusClient, 'getSummary', async () => ({
     norad_id: 25544,
     name: 'ISS',
     object_type: 'PAYLOAD',
     country: 'CIS',
     orbit_class: 'LEO',
-    mission: 'Civil Spaceship',
+    ...given,
     is_anomaly: true,
     anomaly_weak_check: false,
     mass_kg: 450_000,
@@ -393,11 +393,21 @@ test('the lines from ARGUS stay on the tracked label when the altitude changes',
     assert.match(details[1], /^\d+ km · LEO · NORAD 25544$/);
     assert.deepEqual(details.slice(2), [
       'ARGUS DNA · PAYLOAD · CIS',
-      'Mission: Civil Spaceship',
+      `Mission: ${missionShown}`,
       'Orbit check: UNUSUAL ORBIT',
       `Mass: ${(450_000).toLocaleString()} kg · Data confidence: 94%`,
     ]);
     altitudes.add(details[1]);
   }
   assert.ok(altitudes.size > 1, 'the altitude on the label is live');
-});
+}
+
+test('the lines from ARGUS stay on the tracked label when the altitude changes', (t) =>
+  argusLinesStayOnTheLabel(t, { mission: 'Civil Spaceship' }, 'Civil Spaceship'));
+
+test('the tracked label marks an estimated mission as an estimate', (t) =>
+  argusLinesStayOnTheLabel(
+    t,
+    { mission: null, mission_estimate: 'Communication' },
+    'Communication (estimate)',
+  ));

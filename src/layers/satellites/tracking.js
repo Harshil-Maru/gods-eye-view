@@ -8,7 +8,11 @@ import {
   TRACK_VIEW_FROM_HIGH_SCALE,
   TRACK_VIEW_FROM_LEO,
 } from './policy.js';
-import { argusClient, orbitCheckText } from '../../services/argusClient.js';
+import {
+  argusClient,
+  missionText,
+  orbitCheckText,
+} from '../../services/argusClient.js';
 
 export function createTracking({ state: layerState, services, parts, source }) {
   const { clearFocusTarget, publishFocusTargetFromCachedPosition } =
@@ -409,7 +413,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
   function _argusCard(argus) {
     const lines = [
       `ARGUS DNA · ${argus.object_type || 'Type N/A'} · ${argus.country || 'Country N/A'}`,
-      `Mission: ${argus.mission || 'N/A'}`,
+      `Mission: ${missionText(argus)}`,
       `Orbit check: ${orbitCheckText(argus)}`,
     ];
     if (argus.mass_kg) {

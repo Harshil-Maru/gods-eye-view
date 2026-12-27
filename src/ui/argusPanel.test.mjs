@@ -302,3 +302,61 @@ test('a manipulated satellite name does not become part of the page', async (t) 
   assert.match(html, /&#60;img src=x/);
   assert.ok(!html.includes('<img'));
 });
+
+test('the panel shows how many orbit changes were found and the last one', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 41335,
+    orbit_changes: 5,
+    orbit_changes_explanation: '5 sudden changes. In the last one it was raised by 8 m.',
+  });
+  assert.equal(element('#argus-changes-status').textContent, '5 FOUND');
+  assert.equal(
+    element('#argus-changes-explanation').textContent,
+    '5 sudden changes. In the last one it was raised by 8 m.',
+  );
+});
+
+test('no orbit change is told apart from too few stored orbits', async (t) => {
+  const quiet = await panelFor(t, { norad_id: 8820, orbit_changes: 0 });
+  assert.equal(quiet('#argus-changes-status').textContent, 'NONE');
+});
+
+test('too few stored orbits are not shown as no change', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 44713,
+    orbit_changes: null,
+    orbit_changes_explanation: 'Not enough orbits yet.',
+  });
+  assert.equal(element('#argus-changes-status').textContent, 'NO DATA');
+  assert.equal(
+    element('#argus-changes-explanation').textContent,
+    'Not enough orbits yet.',
+  );
+});
+
+test('the panel shows the mission of a source as it is', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 41866,
+    mission: 'Civil Weather',
+    mission_estimate: null,
+  });
+  assert.equal(element('#argus-sat-mission').textContent, 'Civil Weather');
+  assert.equal(element('#argus-mission-explanation').textContent, '');
+});
+
+test('an estimated mission is marked as an estimate', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 101268,
+    mission: null,
+    mission_estimate: 'Communication',
+    mission_estimate_explanation: 'No source gives its mission.',
+  });
+  assert.equal(
+    element('#argus-sat-mission').textContent,
+    'Communication (estimate)',
+  );
+  assert.equal(
+    element('#argus-mission-explanation').textContent,
+    'No source gives its mission.',
+  );
+});

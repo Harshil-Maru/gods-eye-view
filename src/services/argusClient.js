@@ -47,6 +47,30 @@ export function orbitGroupText(summary) {
 }
 
 /**
+ * How many sudden orbit changes were found. Too few stored orbits is not the same as none.
+ * @param {Object} summary
+ * @returns {string}
+ */
+export function orbitChangesText(summary) {
+  if (!Number.isFinite(summary.orbit_changes)) return 'NO DATA';
+  return summary.orbit_changes === 0
+    ? 'NONE'
+    : `${summary.orbit_changes} FOUND`;
+}
+
+/**
+ * The mission. If no source gives it, ARGUS may have an estimate, which must be marked as one.
+ * @param {Object} summary
+ * @returns {string}
+ */
+export function missionText(summary) {
+  if (summary.mission) return summary.mission;
+  return summary.mission_estimate
+    ? `${summary.mission_estimate} (estimate)`
+    : 'N/A';
+}
+
+/**
  * Ask ARGUS. Every failure becomes an Error whose message can be shown to the user.
  * @param {string} path
  * @param {number} seconds How long to wait

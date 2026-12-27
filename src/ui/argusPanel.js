@@ -1,6 +1,8 @@
 import {
   argusClient,
   escapeHtml,
+  missionText,
+  orbitChangesText,
   orbitCheckText,
   orbitGroupText,
 } from '../services/argusClient.js';
@@ -110,6 +112,11 @@ export function createArgusPanel({
             <span style="color: #64748b; font-size: 9px;">ORIGIN / NATION</span>
             <div id="argus-sat-country" style="color: #f1f5f9; font-weight: 600;">N/A</div>
           </div>
+          <div style="grid-column: 1 / -1;">
+            <span style="color: #64748b; font-size: 9px;">MISSION</span>
+            <div id="argus-sat-mission" style="color: #f1f5f9; font-weight: 600;">N/A</div>
+            <div id="argus-mission-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;"></div>
+          </div>
         </div>
 
         <!-- Orbit compared with sister satellites, or with the orbit class -->
@@ -119,6 +126,15 @@ export function createArgusPanel({
             <strong id="argus-anomaly-status" style="color: #94a3b8; font-size: 10px;">NO DATA</strong>
           </div>
           <div id="argus-anomaly-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
+        </div>
+
+        <!-- Sudden changes, such as manoeuvres, in the stored orbits -->
+        <div style="margin-top: 6px; padding: 6px; background: rgba(10, 14, 23, 0.4); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.1);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <span style="font-size: 10px; color: #38bdf8;">ORBIT CHANGES</span>
+            <strong id="argus-changes-status" style="color: #94a3b8; font-size: 10px;">NO DATA</strong>
+          </div>
+          <div id="argus-changes-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
         </div>
 
         <!-- Group of satellites that share the orbit -->
@@ -174,9 +190,17 @@ export function createArgusPanel({
   const satVelEl = container.querySelector('#argus-sat-vel');
   const satMassEl = container.querySelector('#argus-sat-mass');
   const satCountryEl = container.querySelector('#argus-sat-country');
+  const satMissionEl = container.querySelector('#argus-sat-mission');
+  const missionExplanationEl = container.querySelector(
+    '#argus-mission-explanation',
+  );
 
   const anomStatusEl = container.querySelector('#argus-anomaly-status');
   const anomExplanationEl = container.querySelector('#argus-anomaly-explanation');
+  const changesStatusEl = container.querySelector('#argus-changes-status');
+  const changesExplanationEl = container.querySelector(
+    '#argus-changes-explanation',
+  );
   const groupStatusEl = container.querySelector('#argus-group-status');
   const groupExplanationEl = container.querySelector('#argus-group-explanation');
   const confBadgeEl = container.querySelector('#argus-conf-badge');
@@ -225,6 +249,9 @@ export function createArgusPanel({
     showPosition(summary);
     satMassEl.textContent = summary.mass_kg ? `${Math.round(summary.mass_kg).toLocaleString()} kg` : 'N/A';
     satCountryEl.textContent = summary.country || 'N/A';
+    satMissionEl.textContent = missionText(summary);
+    missionExplanationEl.textContent =
+      summary.mission_estimate_explanation || '';
 
     const orbitCheck = orbitCheckText(summary);
     const isAnomaly = Boolean(summary.is_anomaly);
@@ -259,6 +286,11 @@ export function createArgusPanel({
       anomExplanationEl.textContent = `This object re-entered the atmosphere${day}. It is no longer in space.`;
     }
 
+    changesStatusEl.textContent = orbitChangesText(summary);
+    changesStatusEl.style.color = summary.orbit_changes ? '#facc15' : '#94a3b8';
+    changesExplanationEl.textContent =
+      summary.orbit_changes_explanation || 'No result for this object.';
+
     groupStatusEl.textContent = orbitGroupText(summary);
     groupStatusEl.style.color = summary.orbit_group_size ? '#f1f5f9' : '#94a3b8';
     groupExplanationEl.textContent =
@@ -288,6 +320,7 @@ export function createArgusPanel({
       summary ?? {
         norad_id: noradId,
         anomaly_explanation: error,
+        orbit_changes_explanation: error,
         orbit_group_explanation: error,
       },
     );
