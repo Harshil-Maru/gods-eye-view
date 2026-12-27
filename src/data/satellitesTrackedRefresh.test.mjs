@@ -347,7 +347,7 @@ test('the lines from ARGUS stay on the tracked label when the altitude changes',
     object_type: 'PAYLOAD',
     country: 'CIS',
     orbit_class: 'LEO',
-    predicted_category: 'LEO',
+    mission: 'Civil Spaceship',
     is_anomaly: true,
     anomaly_weak_check: false,
     mass_kg: 450_000,
@@ -393,7 +393,8 @@ test('the lines from ARGUS stay on the tracked label when the altitude changes',
     assert.match(details[1], /^\d+ km · LEO · NORAD 25544$/);
     assert.deepEqual(details.slice(2), [
       'ARGUS DNA · PAYLOAD · CIS',
-      'ML: LEO · Orbit check: UNUSUAL ORBIT',
+      'Mission: Civil Spaceship',
+      'Orbit check: UNUSUAL ORBIT',
       `Mass: ${(450_000).toLocaleString()} kg · Data confidence: 94%`,
     ]);
     altitudes.add(details[1]);

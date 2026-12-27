@@ -21,7 +21,7 @@ export function orbitCheckText(summary) {
 
 export const argusClient = {
   /**
-   * Fetch consolidated satellite summary (Identity, Physical, Telemetry, Orbit Check, Classification).
+   * Fetch consolidated satellite summary (Identity, Physical, Telemetry, Mission, Orbit Check).
    * @param {number|string} noradId
    * @returns {Promise<Object|null>}
    */

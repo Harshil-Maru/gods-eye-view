@@ -409,7 +409,8 @@ export function createTracking({ state: layerState, services, parts, source }) {
   function _argusCard(argus) {
     const lines = [
       `ARGUS DNA · ${argus.object_type || 'Type N/A'} · ${argus.country || 'Country N/A'}`,
-      `ML: ${argus.predicted_category || 'N/A'} · Orbit check: ${orbitCheckText(argus)}`,
+      `Mission: ${argus.mission || 'N/A'}`,
+      `Orbit check: ${orbitCheckText(argus)}`,
     ];
     if (argus.mass_kg) {
       const confidence = Number.isFinite(argus.confidence_score)

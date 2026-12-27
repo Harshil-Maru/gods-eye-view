@@ -42,20 +42,18 @@ async function tagFor(t, summary) {
   return (await panelFor(t, summary))('#argus-sat-tag').textContent;
 }
 
-test('the tag shows the calculated orbit class, not the guess of the model', async (t) => {
+test('the tag shows the calculated orbit class', async (t) => {
   const nvs03 = {
     norad_id: 101228,
     orbit_class: 'IGSO',
-    predicted_category: 'GEO',
   };
   assert.equal(await tagFor(t, nvs03), 'IGSO');
 });
 
-test('the tag never shows a guess as the orbit class', async (t) => {
+test('the tag says so when there is no orbit class', async (t) => {
   const withoutOrbit = {
     norad_id: 25544,
     orbit_class: null,
-    predicted_category: 'LEO',
   };
   assert.equal(await tagFor(t, withoutOrbit), 'NO DATA');
 });
