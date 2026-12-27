@@ -23,7 +23,7 @@ function fakeContainer() {
   };
 }
 
-async function tagFor(t, summary) {
+async function panelFor(t, summary) {
   const { window } = globalThis;
   globalThis.window = new EventTarget();
   t.mock.method(argusClient, 'getSummary', async () => summary);
@@ -35,7 +35,11 @@ async function tagFor(t, summary) {
     globalThis.window = window;
   });
   await new Promise((resolve) => setImmediate(resolve));
-  return container.querySelector('#argus-sat-tag').textContent;
+  return (id) => container.querySelector(id);
+}
+
+async function tagFor(t, summary) {
+  return (await panelFor(t, summary))('#argus-sat-tag').textContent;
 }
 
 test('the tag shows the calculated orbit class, not the guess of the model', async (t) => {
@@ -58,4 +62,51 @@ test('the tag never shows a guess as the orbit class', async (t) => {
 
 test('the tag says so when there is no summary', async (t) => {
   assert.equal(await tagFor(t, null), 'NO DATA');
+});
+
+test('the orbit check shows the result and what it was compared with', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 40128,
+    is_anomaly: true,
+    anomaly_weak_check: false,
+    anomaly_explanation: 'Compared with 28 other GALILEO satellites.',
+  });
+  const status = element('#argus-anomaly-status');
+  assert.equal(status.textContent, 'UNUSUAL ORBIT');
+  assert.equal(status.style.color, '#ef4444');
+  assert.equal(
+    element('#argus-anomaly-explanation').textContent,
+    'Compared with 28 other GALILEO satellites.',
+  );
+});
+
+test('a weak check says so and does not get a green light', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 25544,
+    is_anomaly: false,
+    anomaly_weak_check: true,
+  });
+  const status = element('#argus-anomaly-status');
+  assert.equal(status.textContent, 'NORMAL (WEAK CHECK)');
+  assert.equal(status.style.color, '#94a3b8');
+});
+
+test('a normal orbit of a satellite with sisters is green', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 44713,
+    is_anomaly: false,
+    anomaly_weak_check: false,
+  });
+  const status = element('#argus-anomaly-status');
+  assert.equal(status.textContent, 'NORMAL');
+  assert.equal(status.style.color, '#4ade80');
+});
+
+test('no result is not shown as normal', async (t) => {
+  const element = await panelFor(t, { norad_id: 1, is_anomaly: null });
+  assert.equal(element('#argus-anomaly-status').textContent, 'NO DATA');
+  assert.equal(
+    element('#argus-anomaly-explanation').textContent,
+    'No result for this object.',
+  );
 });

@@ -8,7 +8,7 @@ import {
   TRACK_VIEW_FROM_HIGH_SCALE,
   TRACK_VIEW_FROM_LEO,
 } from './policy.js';
-import { argusClient } from '../../services/argusClient.js';
+import { argusClient, orbitCheckText } from '../../services/argusClient.js';
 
 export function createTracking({ state: layerState, services, parts, source }) {
   const { clearFocusTarget, publishFocusTargetFromCachedPosition } =
@@ -502,7 +502,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     _emitAwarenessEvent('gev:satellite-tracked', { noradId, name });
     _emitAwarenessEvent('argus:satellite-selected', { noradId, name });
 
-    // Asynchronously enrich with ARGUS Satellite DNA & ML Anomaly Assessment
+    // Asynchronously enrich with ARGUS Satellite DNA & orbit check
     argusClient.getSummary(noradId).then((argus) => {
       if (argus && layerState._trackedNorad === noradId && layerState._trackedEntity) {
         const isAnomaly = Boolean(argus.is_anomaly);
@@ -511,14 +511,11 @@ export function createTracking({ state: layerState, services, parts, source }) {
         const altitudeText = Number.isFinite(initialPos?.altitude)
           ? `${Math.round(initialPos.altitude / 1000)} km`
           : 'Altitude N/A';
-        const anomalyText = Number.isFinite(argus.anomaly_score)
-          ? `${isAnomaly ? 'DETECTED' : 'NORMAL'} (${argus.anomaly_score})`
-          : 'NO DATA';
 
         const details = [
           `ARGUS DNA · ${argus.object_type || 'Type N/A'} · ${argus.country || 'Country N/A'}`,
           `${altitudeText} · ${argus.orbit_class || 'Orbit N/A'} · NORAD ${noradId}`,
-          `ML: ${argus.predicted_category || 'N/A'} · Anomaly: ${anomalyText}`,
+          `ML: ${argus.predicted_category || 'N/A'} · Orbit check: ${orbitCheckText(argus)}`,
         ];
         if (argus.mass_kg) {
           const confidence = Number.isFinite(argus.confidence_score)

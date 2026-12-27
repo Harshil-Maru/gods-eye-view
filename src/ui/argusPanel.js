@@ -1,4 +1,4 @@
-import { argusClient } from '../services/argusClient.js';
+import { argusClient, orbitCheckText } from '../services/argusClient.js';
 import {
   ARGUS_OVERHEAD_LABELS,
   clearArgusLabels,
@@ -104,19 +104,13 @@ export function createArgusPanel({
           </div>
         </div>
 
-        <!-- Dual-Engine ML Anomaly Assessment -->
+        <!-- Orbit compared with sister satellites, or with the orbit class -->
         <div style="margin-top: 10px; padding: 6px; background: rgba(10, 14, 23, 0.4); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.1);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <span style="font-size: 10px; color: #38bdf8;">HYBRID ML ANOMALY</span>
+            <span style="font-size: 10px; color: #38bdf8;">ORBIT CHECK</span>
             <strong id="argus-anomaly-status" style="color: #94a3b8; font-size: 10px;">NO DATA</strong>
           </div>
-          <div style="width: 100%; height: 5px; background: #1e293b; border-radius: 3px; overflow: hidden;">
-            <div id="argus-anomaly-bar" style="width: 0%; height: 100%; background: #22c55e; transition: width 0.3s, background 0.3s;"></div>
-          </div>
-          <div style="display: flex; justify-content: space-between; font-size: 9px; color: #64748b; margin-top: 4px;">
-            <span>Isolation Forest: <b id="argus-if-score" style="color: #94a3b8;">N/A</b></span>
-            <span>Autoencoder MSE: <b id="argus-ae-loss" style="color: #94a3b8;">N/A</b></span>
-          </div>
+          <div id="argus-anomaly-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
         </div>
 
         <!-- Multi-Source Verification -->
@@ -165,9 +159,7 @@ export function createArgusPanel({
   const satCountryEl = container.querySelector('#argus-sat-country');
 
   const anomStatusEl = container.querySelector('#argus-anomaly-status');
-  const anomBarEl = container.querySelector('#argus-anomaly-bar');
-  const ifScoreEl = container.querySelector('#argus-if-score');
-  const aeLossEl = container.querySelector('#argus-ae-loss');
+  const anomExplanationEl = container.querySelector('#argus-anomaly-explanation');
   const confBadgeEl = container.querySelector('#argus-conf-badge');
   const sourcesEl = container.querySelector('#argus-sources');
 
@@ -211,33 +203,27 @@ export function createArgusPanel({
     satMassEl.textContent = summary.mass_kg ? `${Math.round(summary.mass_kg).toLocaleString()} kg` : 'N/A';
     satCountryEl.textContent = summary.country || 'N/A';
 
-    // null means the models produced no result for this satellite.
-    const hasScore = Number.isFinite(summary.anomaly_score);
-    const score = hasScore ? summary.anomaly_score : 0;
-    const scoreText = hasScore ? ` (${score.toFixed(2)})` : '';
+    const orbitCheck = orbitCheckText(summary);
     const isAnomaly = Boolean(summary.is_anomaly);
     const isThreat = summary.is_threat;
+    anomExplanationEl.textContent = summary.anomaly_explanation || 'No result for this object.';
 
     if (isAnomaly || isThreat) {
-      anomStatusEl.textContent = `${isThreat ? 'THREAT' : 'ANOMALY'}${scoreText}`;
+      anomStatusEl.textContent = isThreat ? `THREAT · ${orbitCheck}` : orbitCheck;
       anomStatusEl.style.color = '#ef4444';
-      anomBarEl.style.background = '#ef4444';
-      anomBarEl.style.width = `${Math.min(100, Math.max(10, score * 100))}%`;
       satTagEl.style.background = 'rgba(239, 68, 68, 0.2)';
       satTagEl.style.color = '#ef4444';
       satTagEl.style.border = '1px solid rgba(239, 68, 68, 0.4)';
     } else {
-      anomStatusEl.textContent = hasScore ? `NORMAL${scoreText}` : 'NO DATA';
-      anomStatusEl.style.color = hasScore ? '#4ade80' : '#94a3b8';
-      anomBarEl.style.background = '#22c55e';
-      anomBarEl.style.width = `${Math.min(100, Math.max(10, score * 100))}%`;
+      anomStatusEl.textContent = orbitCheck;
+      // A weak check misses most unusual orbits, so it does not get a green light.
+      const isSure = summary.is_anomaly === false && !summary.anomaly_weak_check;
+      anomStatusEl.style.color = isSure ? '#4ade80' : '#94a3b8';
       satTagEl.style.background = 'rgba(34, 197, 94, 0.2)';
       satTagEl.style.color = '#4ade80';
       satTagEl.style.border = '1px solid rgba(34, 197, 94, 0.4)';
     }
 
-    ifScoreEl.textContent = summary.isolation_score?.toFixed(2) ?? 'N/A';
-    aeLossEl.textContent = summary.autoencoder_error?.toFixed(3) ?? 'N/A';
     sourcesEl.textContent = summary.sources?.length ? summary.sources.join(' · ') : 'N/A';
     confBadgeEl.textContent = Number.isFinite(summary.confidence_score)
       ? `${Math.round(summary.confidence_score * 100)}% CONFIDENCE`

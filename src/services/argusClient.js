@@ -8,9 +8,20 @@ const WEATHER_CACHE_TTL_MS = 60_000;
 let lastWeather = null;
 let lastWeatherTime = 0;
 
+/**
+ * The orbit check in a few words. A check without sister satellites is weak.
+ * @param {Object} summary
+ * @returns {string}
+ */
+export function orbitCheckText(summary) {
+  if (typeof summary.is_anomaly !== 'boolean') return 'NO DATA';
+  const result = summary.is_anomaly ? 'UNUSUAL ORBIT' : 'NORMAL';
+  return summary.anomaly_weak_check ? `${result} (WEAK CHECK)` : result;
+}
+
 export const argusClient = {
   /**
-   * Fetch consolidated satellite summary (Identity, Physical, Telemetry, ML Anomaly, Classification).
+   * Fetch consolidated satellite summary (Identity, Physical, Telemetry, Orbit Check, Classification).
    * @param {number|string} noradId
    * @returns {Promise<Object|null>}
    */
