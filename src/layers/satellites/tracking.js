@@ -350,10 +350,19 @@ export function createTracking({ state: layerState, services, parts, source }) {
   function _updateTrackedSatelliteLabelModel(fallbackAltitudeM = null) {
     if (!layerState._trackedEntity || layerState._trackedNorad === null) return;
     const sat = layerState._catalog.get(layerState._trackedNorad);
-    const title = sat?.name?.trim() || `SAT-${layerState._trackedNorad}`;
+    // Set once ARGUS has answered. This model is rebuilt whenever the altitude
+    // changes, so ARGUS's lines have to be part of every rebuild.
+    const argus = layerState._trackedEntity.gevArgusCard;
+    const title =
+      argus?.title || sat?.name?.trim() || `SAT-${layerState._trackedNorad}`;
+    const accent = argus?.accent || '#ffd84d';
     const altitudeM =
       layerState._trackedFrameGeo?.altitude ?? fallbackAltitudeM;
-    const detail = `${Number.isFinite(altitudeM) ? Math.round(altitudeM / 1000) : '?'} km · NORAD ${layerState._trackedNorad}`;
+    const altitude = Number.isFinite(altitudeM)
+      ? Math.round(altitudeM / 1000)
+      : '?';
+    const orbitClass = argus?.orbitClass ? ` · ${argus.orbitClass}` : '';
+    const detail = `${altitude} km${orbitClass} · NORAD ${layerState._trackedNorad}`;
     // Class leads the detail block: it is what tells the operator WHAT they are
     // looking at, and it stays readable under the IR styles that flatten the
     // dot colors to a single channel (the card is painted above post-FX).
@@ -362,6 +371,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
         isIss: layerState._trackedNorad === ISS_NORAD,
       }),
       detail,
+      ...(argus?.lines ?? []),
     ];
     // Docked companions are consolidated onto the tracked card as SECONDARY info
     // instead of competing with it as separate ambient labels. Identities are
@@ -379,15 +389,42 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // change confined to the companions line, so the card would never republish.
     const unchanged =
       current?.title === title &&
+      current?.accent === accent &&
       current?.details?.length === details.length &&
       details.every((line, index) => current.details[index] === line);
     if (unchanged) return;
     layerState._trackedEntity.gevLabelModel = {
       title,
       details,
-      accent: '#ffd84d',
+      accent,
     };
     refreshTrackedReadout(layerState._trackedEntity);
+  }
+
+  /**
+   * The part of the tracked label that comes from ARGUS.
+   * @param {Object} argus Satellite summary.
+   * @returns {{ title: string|undefined, accent: string, orbitClass: string|undefined, lines: string[] }}
+   */
+  function _argusCard(argus) {
+    const lines = [
+      `ARGUS DNA · ${argus.object_type || 'Type N/A'} · ${argus.country || 'Country N/A'}`,
+      `ML: ${argus.predicted_category || 'N/A'} · Orbit check: ${orbitCheckText(argus)}`,
+    ];
+    if (argus.mass_kg) {
+      const confidence = Number.isFinite(argus.confidence_score)
+        ? `${(argus.confidence_score * 100).toFixed(0)}%`
+        : 'N/A';
+      lines.push(
+        `Mass: ${Math.round(argus.mass_kg).toLocaleString()} kg · Data confidence: ${confidence}`,
+      );
+    }
+    return {
+      title: argus.name,
+      accent: argus.is_anomaly || argus.is_threat ? '#ef4444' : '#22c55e',
+      orbitClass: argus.orbit_class,
+      lines,
+    };
   }
 
   function _trackSatellite(noradId, { origin = 'programmatic' } = {}) {
@@ -505,34 +542,14 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Asynchronously enrich with ARGUS Satellite DNA & orbit check
     argusClient.getSummary(noradId).then((argus) => {
       if (argus && layerState._trackedNorad === noradId && layerState._trackedEntity) {
-        const isAnomaly = Boolean(argus.is_anomaly);
-        const isThreat = argus.is_threat;
-        const accent = isAnomaly || isThreat ? '#ef4444' : '#22c55e';
-        const altitudeText = Number.isFinite(initialPos?.altitude)
-          ? `${Math.round(initialPos.altitude / 1000)} km`
-          : 'Altitude N/A';
-
-        const details = [
-          `ARGUS DNA · ${argus.object_type || 'Type N/A'} · ${argus.country || 'Country N/A'}`,
-          `${altitudeText} · ${argus.orbit_class || 'Orbit N/A'} · NORAD ${noradId}`,
-          `ML: ${argus.predicted_category || 'N/A'} · Orbit check: ${orbitCheckText(argus)}`,
-        ];
-        if (argus.mass_kg) {
-          const confidence = Number.isFinite(argus.confidence_score)
-            ? `${(argus.confidence_score * 100).toFixed(0)}%`
-            : 'N/A';
-          details.push(`Mass: ${Math.round(argus.mass_kg).toLocaleString()} kg · Data confidence: ${confidence}`);
-        }
-
-        layerState._trackedEntity.gevLabelModel = {
-          title: argus.name || name,
-          details,
-          accent,
-        };
+        layerState._trackedEntity.gevArgusCard = _argusCard(argus);
         if (layerState._trackedEntity.point) {
-          layerState._trackedEntity.point.color = (isAnomaly || isThreat) ? Cesium.Color.RED : Cesium.Color.LIME;
+          layerState._trackedEntity.point.color =
+            argus.is_anomaly || argus.is_threat
+              ? Cesium.Color.RED
+              : Cesium.Color.LIME;
         }
-        refreshTrackedReadout(layerState._trackedEntity);
+        _updateTrackedSatelliteLabelModel(initialPos?.altitude ?? null);
       }
     });
 

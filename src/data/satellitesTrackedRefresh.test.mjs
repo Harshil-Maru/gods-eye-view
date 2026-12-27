@@ -17,6 +17,7 @@ import {
   createIssOverlayEntry,
 } from './satellites.js';
 import satellitesLayer from './satellites.js';
+import { argusClient } from '../services/argusClient.js';
 import { createTrackedOverlayEntry } from './trackedReadout.js';
 
 const L1 = '1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927';
@@ -337,4 +338,65 @@ test('ISS overlay entry retains the native distance scale and source text', () =
   });
   assert.equal(entry.edgeFade, 'keyhole');
   assert.equal(entry.horizonCull, true);
+});
+
+test('the lines from ARGUS stay on the tracked label when the altitude changes', async (t) => {
+  t.mock.method(argusClient, 'getSummary', async () => ({
+    norad_id: 25544,
+    name: 'ISS',
+    object_type: 'PAYLOAD',
+    country: 'CIS',
+    orbit_class: 'LEO',
+    predicted_category: 'LEO',
+    is_anomaly: true,
+    anomaly_weak_check: false,
+    mass_kg: 450_000,
+    confidence_score: 0.94,
+  }));
+  const satrec = twoline2satrec(L1, L2);
+  const point = {
+    position: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 420_000),
+  };
+  const viewer = {
+    entities: new Cesium.EntityCollection(),
+    trackedEntity: undefined,
+    camera: null,
+    scene: { frameState: { frameNumber: 1 }, primitives: { remove() {} } },
+  };
+  let nowMs = Date.UTC(2008, 8, 20, 12, 30);
+  _setTrackedSatelliteRefreshStateForTest({
+    noradId: 25544,
+    name: 'ISS (ZARYA)',
+    satrec,
+    entity: null,
+    point,
+    viewer,
+    now: () => nowMs,
+  });
+  _setSatelliteLabelLifecycleStateForTest({ viewer, satrec, point });
+  t.after(() => _clearSatelliteLabelLifecycleForTest());
+
+  assert.equal(satellitesLayer.trackById(25544, { origin: 'user' }), true);
+  const entity = viewer.trackedEntity;
+  assert.doesNotMatch(entity.gevLabelModel.details.join(), /ARGUS/);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const altitudes = new Set();
+  for (let frame = 2; frame < 6; frame++) {
+    nowMs += 10 * 60_000;
+    viewer.scene.frameState.frameNumber = frame;
+    _runSatellitePreRenderForTest();
+    const { title, details, accent } = entity.gevLabelModel;
+    assert.equal(title, 'ISS');
+    assert.equal(accent, '#ef4444');
+    assert.equal(details[0], 'STATION · ISS');
+    assert.match(details[1], /^\d+ km · LEO · NORAD 25544$/);
+    assert.deepEqual(details.slice(2), [
+      'ARGUS DNA · PAYLOAD · CIS',
+      'ML: LEO · Orbit check: UNUSUAL ORBIT',
+      `Mass: ${(450_000).toLocaleString()} kg · Data confidence: 94%`,
+    ]);
+    altitudes.add(details[1]);
+  }
+  assert.ok(altitudes.size > 1, 'the altitude on the label is live');
 });
