@@ -108,3 +108,30 @@ test('no result is not shown as normal', async (t) => {
     'No result for this object.',
   );
 });
+
+test('the panel shows how many satellites have a similar orbit', async (t) => {
+  const element = await panelFor(t, {
+    norad_id: 25544,
+    orbit_group_size: 5620,
+    orbit_group_explanation: 'Group 1: 5,620 satellites with a similar orbit.',
+  });
+  assert.equal(element('#argus-group-status').textContent, '5,620 SATELLITES');
+  assert.equal(
+    element('#argus-group-explanation').textContent,
+    'Group 1: 5,620 satellites with a similar orbit.',
+  );
+});
+
+test('a satellite without a group is told apart from a missing result', async (t) => {
+  const alone = await panelFor(t, { norad_id: 40128, orbit_group_size: 0 });
+  assert.equal(alone('#argus-group-status').textContent, 'NO GROUP');
+});
+
+test('the group says so when there is no result', async (t) => {
+  const element = await panelFor(t, { norad_id: 1, orbit_group_size: null });
+  assert.equal(element('#argus-group-status').textContent, 'NO DATA');
+  assert.equal(
+    element('#argus-group-explanation').textContent,
+    'No result for this object.',
+  );
+});

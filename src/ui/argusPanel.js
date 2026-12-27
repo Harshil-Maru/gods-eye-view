@@ -1,4 +1,4 @@
-import { argusClient, orbitCheckText } from '../services/argusClient.js';
+import { argusClient, orbitCheckText, orbitGroupText } from '../services/argusClient.js';
 import {
   ARGUS_OVERHEAD_LABELS,
   clearArgusLabels,
@@ -113,6 +113,15 @@ export function createArgusPanel({
           <div id="argus-anomaly-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
         </div>
 
+        <!-- Group of satellites that share the orbit -->
+        <div style="margin-top: 6px; padding: 6px; background: rgba(10, 14, 23, 0.4); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.1);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <span style="font-size: 10px; color: #38bdf8;">SIMILAR ORBITS</span>
+            <strong id="argus-group-status" style="color: #94a3b8; font-size: 10px;">NO DATA</strong>
+          </div>
+          <div id="argus-group-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
+        </div>
+
         <!-- Multi-Source Verification -->
         <div style="margin-top: 8px; display: flex; justify-content: space-between; font-size: 9px; color: #94a3b8;">
           <span>SOURCES: <span id="argus-sources" style="color: #67e8f9;">N/A</span></span>
@@ -160,6 +169,8 @@ export function createArgusPanel({
 
   const anomStatusEl = container.querySelector('#argus-anomaly-status');
   const anomExplanationEl = container.querySelector('#argus-anomaly-explanation');
+  const groupStatusEl = container.querySelector('#argus-group-status');
+  const groupExplanationEl = container.querySelector('#argus-group-explanation');
   const confBadgeEl = container.querySelector('#argus-conf-badge');
   const sourcesEl = container.querySelector('#argus-sources');
 
@@ -223,6 +234,11 @@ export function createArgusPanel({
       satTagEl.style.color = '#4ade80';
       satTagEl.style.border = '1px solid rgba(34, 197, 94, 0.4)';
     }
+
+    groupStatusEl.textContent = orbitGroupText(summary);
+    groupStatusEl.style.color = summary.orbit_group_size ? '#f1f5f9' : '#94a3b8';
+    groupExplanationEl.textContent =
+      summary.orbit_group_explanation || 'No result for this object.';
 
     sourcesEl.textContent = summary.sources?.length ? summary.sources.join(' · ') : 'N/A';
     confBadgeEl.textContent = Number.isFinite(summary.confidence_score)

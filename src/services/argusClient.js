@@ -19,6 +19,17 @@ export function orbitCheckText(summary) {
   return summary.anomaly_weak_check ? `${result} (WEAK CHECK)` : result;
 }
 
+/**
+ * How many satellites have a similar orbit. No group is a result, a missing model is not.
+ * @param {Object} summary
+ * @returns {string}
+ */
+export function orbitGroupText(summary) {
+  if (!Number.isFinite(summary.orbit_group_size)) return 'NO DATA';
+  if (summary.orbit_group_size === 0) return 'NO GROUP';
+  return `${summary.orbit_group_size.toLocaleString('en-US')} SATELLITES`;
+}
+
 export const argusClient = {
   /**
    * Fetch consolidated satellite summary (Identity, Physical, Telemetry, Mission, Orbit Check).
