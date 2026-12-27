@@ -144,7 +144,7 @@ export function createArgusPanel({
         </div>
       </div>
 
-      <!-- RAG Intelligence Briefing Button & Container -->
+      <!-- Intelligence Briefing Button & Container -->
       <div class="argus-report-section" style="display: flex; flex-direction: column; gap: 6px; pointer-events: auto;">
         <button id="argus-generate-report-btn" type="button" style="width: 100%; background: linear-gradient(135deg, rgba(6, 182, 212, 0.3), rgba(59, 130, 246, 0.3)); border: 1px solid #38bdf8; border-radius: 6px; padding: 7px; color: #e0f2fe; font-family: inherit; font-size: 10px; font-weight: 700; cursor: pointer; letter-spacing: 1px; display: flex; justify-content: center; align-items: center; gap: 6px; pointer-events: auto;">
           <span>GENERATE AI BRIEFING</span>
@@ -617,9 +617,9 @@ export function createArgusPanel({
   reportBtn.addEventListener('click', async () => {
     if (isGeneratingReport) return;
     isGeneratingReport = true;
-    reportBtn.innerHTML = '<span>SYNTHESIZING RAG BRIEFING...</span>';
+    reportBtn.innerHTML = '<span>WRITING AI BRIEFING...</span>';
     reportBody.style.display = 'block';
-    reportBody.textContent = 'Retrieving multi-source facts, propagating SGP4 state vector, computing ML feature embeddings, and generating grounded briefing...';
+    reportBody.textContent = 'Collecting the data, calculating the position, and asking a language model for the text. Its numbers are checked before you see them...';
 
     const askedId = activeSatelliteId;
     const { report, error } = await argusClient.getReport(askedId);

@@ -169,7 +169,7 @@ export const argusClient = {
   },
 
   /**
-   * Fetch evidence-grounded RAG intelligence report for a satellite.
+   * Fetch the report about a satellite. ARGUS has checked its numbers.
    * @param {number|string} noradId
    * @returns {Promise<{report?: string, error?: string}>} The report, or why there is none
    */
