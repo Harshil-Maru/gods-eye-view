@@ -558,6 +558,7 @@ body.cockpit-mode {
   backdrop-filter: none !important;
   clip-path: none !important;
 }
+/* The handles to resize a panel would lie over all of it and catch the mouse */
 #globe-drawer-body
   :is(
     .panel-glow,
@@ -565,6 +566,8 @@ body.cockpit-mode {
     .panel-collapse-btn,
     .dock-pin-btn,
     .drag-handle,
+    .panel-resize-edge,
+    .panel-resize-grip,
     .globe-other-group
   ) {
   display: none !important;

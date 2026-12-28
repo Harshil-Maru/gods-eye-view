@@ -58,6 +58,21 @@ test('no panel of the expert view is missing in the globe view', () => {
   for (const id of panels) assert.ok(borrowed.has(trays[id] ?? id), id);
 });
 
+test('the handles to resize a panel do not cover its buttons in the drawer', () => {
+  const handles = [
+    ...read('./panelPositionControls.js').matchAll(/'(panel-resize-\w+)'/g),
+  ].map(([, name]) => name);
+  assert.ok(handles.length >= 2);
+  const hidden = [
+    ...read('./styles/globe-shell.css').matchAll(
+      /#globe-drawer-body\s*:is\(([^)]*)\)\s*\{\s*display: none !important;/g,
+    ),
+  ]
+    .map(([, names]) => names)
+    .join();
+  for (const name of handles) assert.ok(hidden.includes(`.${name}`), name);
+});
+
 test('every layer has a meaning in plain words', () => {
   for (const id of REGISTERED_LAYER_IDS)
     // Not in the list: an event of the past, and what the view “What is nearby” uses
