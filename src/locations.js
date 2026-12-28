@@ -532,19 +532,27 @@ export const GLOBE_VIEW = Object.freeze({
   heightM: 20000000,
   pitchDeg: -90,
   durationS: 2.8,
+  // Where the globe starts
+  startLongitude: 78,
+  startLatitude: 20,
 });
 
 /**
  * Fly straight out to the full-earth globe view, keeping the current sub-camera
- * point centered so the user's continent stays in front of them.
+ * point centered so the user's continent stays in front of them. With `toStart` it
+ * goes to the place where the globe starts.
  * @param {Cesium.Viewer} viewer
- * @param {{duration?: number, onComplete?: Function, onCancel?: Function}} options
+ * @param {{toStart?: boolean, duration?: number, onComplete?: Function, onCancel?: Function}} options
  * @returns {{latitude: number, longitude: number, heightM: number}}
  */
 export function flyToGlobeView(viewer, options = {}) {
   const carto = viewer.camera.positionCartographic;
-  const longitude = Cesium.Math.toDegrees(carto.longitude);
-  const latitude = Cesium.Math.toDegrees(carto.latitude);
+  const longitude = options.toStart
+    ? GLOBE_VIEW.startLongitude
+    : Cesium.Math.toDegrees(carto.longitude);
+  const latitude = options.toStart
+    ? GLOBE_VIEW.startLatitude
+    : Cesium.Math.toDegrees(carto.latitude);
   viewer.camera.cancelFlight();
   viewer.camera.flyTo({
     destination: Cesium.Cartesian3.fromDegrees(

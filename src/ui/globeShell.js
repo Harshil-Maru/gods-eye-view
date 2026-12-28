@@ -473,6 +473,16 @@ export function createGlobeShell({
   const closeReply = () => $('argus-close-answer')?.click();
   const hasReply = () => $('argus-answer')?.hidden === false;
 
+  /** Ends the search and brings the globe back to where it started. Layers stay on. */
+  function resetGlobe() {
+    closeIdeas();
+    closeDrawer();
+    closeCard();
+    closeReply();
+    question.value = '';
+    void styleManager.resetToGlobeView({ toStart: true });
+  }
+
   // ── The menu ──
   const menuKeys = createSurfaceKeyboard({
     root: menu,
@@ -691,6 +701,7 @@ export function createGlobeShell({
     else question.focus();
   });
 
+  listen($('globe-reset-button'), 'click', resetGlobe);
   listen($('globe-menu-button'), 'click', openMenu);
   listen($('globe-menu-groups'), 'click', (event) => {
     const does = actions.get(event.target.closest?.('button'));

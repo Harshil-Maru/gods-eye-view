@@ -520,6 +520,20 @@ test('a globe flight without callbacks still flies (both hooks are optional)', (
   assert.equal(viewer.flights[0].cancel, undefined);
 });
 
+test('a globe flight to the start ends where the globe starts, not above the last place', () => {
+  const viewer = stubViewer();
+  const target = flyToGlobeView(viewer, { toStart: true });
+  assert.equal(target.longitude, GLOBE_VIEW.startLongitude);
+  assert.equal(target.latitude, GLOBE_VIEW.startLatitude);
+  const { destination } = viewer.flights[0];
+  const start = Cesium.Cartesian3.fromDegrees(
+    GLOBE_VIEW.startLongitude,
+    GLOBE_VIEW.startLatitude,
+    GLOBE_VIEW.heightM,
+  );
+  assert.ok(Cesium.Cartesian3.equalsEpsilon(destination, start, 1e-9));
+});
+
 test('geocoded Location branches forward the resolved-navigation ownership hook', () => {
   const source = fs.readFileSync(new URL('./locations.js', import.meta.url), 'utf8');
   const searchStart = source.indexOf('export async function searchAndFlyTo');

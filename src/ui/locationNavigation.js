@@ -296,7 +296,8 @@ export class LocationNavigation {
     }
   }
 
-  resetToGlobeView() {
+  /** @param {{toStart?: boolean}} [options] To the place where the globe starts */
+  resetToGlobeView({ toStart = false } = {}) {
     const {
       GLOBE_VIEW,
       flyToGlobeView,
@@ -406,6 +407,7 @@ export class LocationNavigation {
       'Resetting cockpit to full globe view',
     );
     const target = flyToGlobeView(this.viewer, {
+      toStart,
       onComplete: () => finish(false),
       onCancel: () => finish(true),
     });

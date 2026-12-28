@@ -484,6 +484,7 @@ export function createArgusPanel({
       } catch (err) {
         console.warn('[ARGUS] The satellite layer is not available:', err);
       }
+      if (answerEl.hidden) return; // Closed in the meantime
     }
     // High enough to see the whole ring and the satellites above it
     if (place)
@@ -497,6 +498,7 @@ export function createArgusPanel({
     } catch (err) {
       console.warn('[ARGUS] Cannot draw on the globe:', err);
     }
+    if (answerEl.hidden) return removeScan();
     found = satellites.map((satellite) => satellite.norad_id);
     isolate(found.length > 0);
     // The globe stays at the place. Following a satellite would leave it at once

@@ -2,7 +2,13 @@
        fills it, and opens the panels of the expert view here one at a time. -->
   <div id="globe-shell" hidden>
     <div id="globe-brand"><img src="/logo.svg" alt="" /><span>ARGUS</span></div>
-    <button id="globe-menu-button" class="globe-glass" type="button" aria-haspopup="dialog" aria-controls="globe-menu">Menu</button>
+    <div id="globe-corner">
+      <button id="globe-reset-button" class="globe-glass" type="button" aria-label="Reset globe" title="Close what is open and go back to the start view">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5" /><path d="M4 4v4.5h4.5" /></svg>
+        <span>Reset<span> globe</span></span>
+      </button>
+      <button id="globe-menu-button" class="globe-glass" type="button" aria-haspopup="dialog" aria-controls="globe-menu">Menu</button>
+    </div>
 
     <section id="globe-card" class="globe-glass" aria-label="Satellite" hidden>
       <button class="globe-x" type="button" data-globe-close="card" aria-label="Close the satellite">×</button>
