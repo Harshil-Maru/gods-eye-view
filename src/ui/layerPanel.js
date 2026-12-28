@@ -155,28 +155,31 @@ export class LayerPanel {
         container: argusBody,
         viewer: this.viewer || this.manager?.viewer,
         dataManager: this.manager,
+        // Resolves to false if neither the globe nor ARGUS has an orbit of this satellite
         onTrackSatellite: async (noradId) => {
-          if (!noradId) return;
+          if (!noradId) return false;
           try {
             if (this.manager && !this.manager.isEnabled('satellites')) {
               await this.manager.setEnabled('satellites', true, { origin: 'user' });
             }
             const satModule = this.manager?.layers?.get('satellites')?.module;
-            if (satModule && typeof satModule.trackById === 'function') {
-              satModule.trackById(noradId, { origin: 'user' });
-            }
+            return (
+              (await satModule?.trackSatellite?.(noradId, { origin: 'user' })) ??
+              false
+            );
           } catch (err) {
             console.warn('[ARGUS] onTrackSatellite error:', err);
+            return false;
           }
         },
-        onFlyToLocation: (lat, lon) => {
+        onFlyToLocation: (lat, lon, height = 1800000) => {
           const v = this.viewer || this.manager?.viewer;
           if (v && v.camera) {
             import('cesium').then((m) => {
               const Cesium = window.__CESIUM__ || m.default || m;
               if (Cesium?.Cartesian3) {
                 v.camera.flyTo({
-                  destination: Cesium.Cartesian3.fromDegrees(lon, lat, 1800000),
+                  destination: Cesium.Cartesian3.fromDegrees(lon, lat, height),
                   duration: 2.0,
                 });
               }

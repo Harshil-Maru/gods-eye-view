@@ -432,52 +432,60 @@ export function createTracking({ state: layerState, services, parts, source }) {
     };
   }
 
+  /**
+   * @returns {true|Promise<boolean>} A satellite that the globe does not have is asked for
+   *   from ARGUS. That resolves to false if there is no orbit, or if something else was
+   *   chosen in the meantime.
+   */
   function _trackSatellite(noradId, { origin = 'programmatic' } = {}) {
     _clearTracking(false, { origin });
 
     let point = layerState._points.get(noradId);
     let sat = layerState._catalog.get(noradId);
     if (!sat) {
-      argusClient.getDna(noradId).then((dna) => {
-        if (!dna || !dna.tle) return;
+      const intent = layerState._trackingIntentGeneration;
+      return argusClient.getDna(noradId).then((dna) => {
+        if (intent !== layerState._trackingIntentGeneration) return false;
+        if (!dna || !dna.tle) return false;
         const tle1 = dna.tle.tle_line1?.value;
         const tle2 = dna.tle.tle_line2?.value;
-        if (!tle1 || !tle2) return;
+        if (!tle1 || !tle2) return false;
         const satrec = twoline2satrec(tle1, tle2);
-        if (!satrec || satrec.error !== 0) return;
+        if (!satrec || satrec.error !== 0) return false;
+        const now = new Date();
+        const pos = parts.orbits.propagatePosition(satrec, now);
+        if (!pos) return false;
         const satName = dna.identity?.name?.value || `SAT-${noradId}`;
         layerState._catalog.set(noradId, {
           name: satName,
           satrec,
           group: 'argus',
         });
-        const now = new Date();
-        const pos = parts.orbits.propagatePosition(satrec, now);
-        if (pos) {
-          if (!layerState._pointCollection && layerState._viewer) {
-            layerState._pointCollection = new Cesium.PointPrimitiveCollection();
-            layerState._viewer.scene.primitives.add(layerState._pointCollection);
-          }
-          if (layerState._pointCollection) {
-            const newPoint = layerState._pointCollection.add({
-              position: Cesium.Cartesian3.fromDegrees(
-                pos.longitude,
-                pos.latitude,
-                pos.altitude,
-              ),
-              pixelSize: 6,
-              color: Cesium.Color.fromCssColorString('#38bdf8'),
-              outlineColor: Cesium.Color.BLACK,
-              outlineWidth: 1,
-              scaleByDistance: new Cesium.NearFarScalar(1e6, 1.5, 2e7, 0.6),
-              id: noradId,
-            });
-            layerState._points.set(noradId, newPoint);
-          }
+        if (!layerState._pointCollection && layerState._viewer) {
+          layerState._pointCollection = new Cesium.PointPrimitiveCollection();
+          layerState._viewer.scene.primitives.add(layerState._pointCollection);
         }
-        _trackSatellite(noradId, { origin });
-      }).catch((e) => console.warn('[Satellites] Dynamic tracking registration failed:', e));
-      return;
+        if (layerState._pointCollection) {
+          const newPoint = layerState._pointCollection.add({
+            position: Cesium.Cartesian3.fromDegrees(
+              pos.longitude,
+              pos.latitude,
+              pos.altitude,
+            ),
+            pixelSize: 6,
+            color: Cesium.Color.fromCssColorString('#38bdf8'),
+            outlineColor: Cesium.Color.BLACK,
+            outlineWidth: 1,
+            scaleByDistance: new Cesium.NearFarScalar(1e6, 1.5, 2e7, 0.6),
+            id: noradId,
+          });
+          layerState._points.set(noradId, newPoint);
+        }
+        return _trackSatellite(noradId, { origin });
+      }).catch((e) => {
+        console.warn('[Satellites] Dynamic tracking registration failed:', e);
+        return false;
+      });
     }
 
     layerState._trackedNorad = noradId;
@@ -563,6 +571,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
 
     layerState._viewer.trackedEntity = layerState._trackedEntity;
     console.log(`[Data:Satellites] Tracking ${name} (NORAD ${noradId})`);
+    return true;
   }
   return {
     _normalizeTrackedNorad,

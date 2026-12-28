@@ -1,25 +1,197 @@
+/**
+ * @module argusPanel
+ * @description The ARGUS panel in the right rail: one box for every question, the answer on
+ * the globe, and the data of one satellite with the origin of every value.
+ */
 import {
   argusClient,
   escapeHtml,
-  missionText,
   orbitChangesText,
   orbitCheckText,
   orbitGroupText,
+  positionText,
 } from '../services/argusClient.js';
 import {
-  ARGUS_OVERHEAD_LABELS,
-  clearArgusLabels,
-  overheadLabel,
-  showArgusLabels,
-} from '../overlays/argusLabels.js';
-
-/**
- * @module argusPanel
- * @description UI controller for the ARGUS Satellite Intelligence panel in the right rail.
- */
+  clearScan,
+  isolateSatellites,
+  showScan,
+  viewedPlace,
+} from '../overlays/argusScan.js';
+import { connectCurves, historyHtml } from './argusHistory.js';
+import {
+  ageText,
+  count,
+  factsHtml,
+  markdownToHtml,
+  originText,
+} from './argusText.js';
 
 // How often the position of the shown satellite is asked for again
 const REFRESH_MS = 15_000;
+const STATUS_MS = 60_000;
+// The API takes as many messages before a question, each with as many characters
+const MOST_MESSAGES = 20;
+const MOST_CHARACTERS = 20_000;
+const MOST_LISTED = 25;
+// Height of the camera over a scan, for each kilometer of its radius
+const METERS_ABOVE_KM = 5000;
+
+const PRESETS = [
+  [25544, 'ISS (25544)'],
+  [48274, 'TIANGONG (48274)'],
+  [42945, 'YAOGAN-30 02A (42945)'],
+  [44804, 'CARTOSAT-3 (44804)'],
+  [44714, 'STARLINK-1008 (44714)'],
+];
+const EXAMPLES = [
+  'When does the ISS pass over Delhi?',
+  'Threats over Ladakh',
+  'Satellites in the current view',
+  'How many satellites does India have?',
+];
+// The first word is part of the question, so ARGUS has to know it (discovery/places.py)
+const PLACES = [
+  ['Ladakh', 'Ladakh (LAC Border)'],
+  ['Srinagar', 'Srinagar (LoC Border)'],
+  ['Siachen', 'Siachen Glacier'],
+  ['Delhi', 'New Delhi Command'],
+  ['Port Blair', 'Port Blair / Malacca'],
+  ['Indian Ocean', 'Central IOR SLOC'],
+  ['Mumbai', 'Western Naval Command'],
+  ['Vizag', 'Eastern Naval Command'],
+];
+
+const TRACK = '🎯 TRACK ON 3D GLOBE';
+const REPORT = 'GENERATE AI BRIEFING';
+
+const chips = (list, name) =>
+  list
+    .map(
+      ([value, text]) =>
+        `<button type="button" class="argus-chip" data-${name}="${value}">${text}</button>`,
+    )
+    .join('');
+
+const box = (label, name) => `
+  <div class="argus-box">
+    <div class="argus-row">
+      <span class="argus-label">${label}</span>
+      <strong id="argus-${name}-status">NO DATA</strong>
+    </div>
+    <div id="argus-${name}-explanation" class="argus-note">No result for this object.</div>
+  </div>`;
+
+const value = (label, name, isWide = false) => `
+  <div${isWide ? ' class="argus-wide"' : ''}>
+    <span class="argus-label">${label}</span>
+    <div id="argus-sat-${name}" class="argus-value">N/A</div>
+  </div>`;
+
+const MARKUP = `
+  <div class="argus-container">
+    <div class="argus-card argus-state">
+      <div class="argus-row">
+        <strong id="argus-status" data-state="unknown">CONNECTING…</strong>
+        <span id="argus-weather-badge">SW: Loading...</span>
+      </div>
+      <div id="argus-numbers" class="argus-note"></div>
+    </div>
+
+    <div class="argus-card">
+      <label class="argus-title" for="argus-search-input">ASK ARGUS</label>
+      <div class="argus-row">
+        <input id="argus-search-input" type="text" maxlength="2000" autocomplete="off" placeholder="Satellite, place or question" />
+        <button id="argus-search-btn" type="button" class="argus-button">ASK</button>
+      </div>
+      <div class="argus-chips">${chips(PRESETS, 'norad')}</div>
+      <div class="argus-chips">${chips(
+        EXAMPLES.map((question) => [question, question]),
+        'question',
+      )}</div>
+      <label class="argus-title" for="argus-poi-select">STRATEGIC AIRSPACE SCANNER</label>
+      <div class="argus-row">
+        <select id="argus-poi-select">${PLACES.map(
+          ([place, text]) => `<option value="${place}">${text}</option>`,
+        ).join('')}</select>
+        <button id="argus-scan-btn" type="button" class="argus-button">SCAN</button>
+      </div>
+      <div id="argus-answer" aria-live="polite" hidden></div>
+      <div id="argus-scan-controls" class="argus-chips" hidden>
+        <button id="argus-isolation" type="button" class="argus-chip"></button>
+        <button id="argus-clear-scan" type="button" class="argus-chip">REMOVE THE SCAN</button>
+      </div>
+    </div>
+
+    <div id="argus-target-card" class="argus-card">
+      <div class="argus-row">
+        <div id="argus-sat-name">NO TARGET</div>
+        <span id="argus-sat-tag">NO DATA</span>
+      </div>
+      <div id="argus-sat-ids">NORAD: —</div>
+      <div id="argus-name-origin" class="argus-origin"></div>
+      <div id="argus-sat-error" class="argus-conflict" hidden></div>
+
+      <div class="argus-title">ORBIT AND POSITION NOW</div>
+      <div id="argus-orbit-origin" class="argus-origin"></div>
+      <div id="argus-position-warning" class="argus-conflict" hidden></div>
+      <div class="argus-grid-2">
+        ${value('ALTITUDE', 'alt')}${value('VELOCITY', 'vel')}
+        ${value('POSITION', 'pos', true)}
+        ${value('LOWEST POINT', 'perigee')}${value('HIGHEST POINT', 'apogee')}
+        ${value('TILT TO EQUATOR', 'tilt')}${value('ONE ORBIT TAKES', 'period')}
+      </div>
+
+      <div class="argus-title">ABOUT THE SATELLITE</div>
+      <div id="argus-facts"></div>
+
+      ${box('ORBIT CHECK', 'anomaly')}
+      ${box('ORBIT CHANGES', 'changes')}
+      ${box('SIMILAR ORBITS', 'group')}
+
+      <div class="argus-note">
+        SOURCES: <span id="argus-sources">N/A</span> · <span id="argus-conf-badge">CONFIDENCE N/A</span>
+      </div>
+      <div id="argus-sources-failed" class="argus-conflict" hidden></div>
+      <details>
+        <summary>What do source, age and confidence mean?</summary>
+        <p>The age says when ARGUS asked the source. For the orbit and everything calculated from it, it is the age of the orbit.</p>
+        <p>The confidence is a rule of thumb from 0 to 1, not a measured probability: 1.0 for Space-Track, CelesTrak and ESA DISCOS, 0.6 for N2YO, and less where two sources disagree.</p>
+      </details>
+
+      <details id="argus-history">
+        <summary>STORED HISTORY</summary>
+        <div id="argus-history-body"></div>
+      </details>
+
+      <button id="argus-track-target-btn" type="button" class="argus-button argus-track">${TRACK}</button>
+      <button id="argus-generate-report-btn" type="button" class="argus-button">${REPORT}</button>
+      <div id="argus-report-body" class="argus-text" hidden></div>
+    </div>
+  </div>`;
+
+/** The satellites of an answer, as buttons that open them. */
+function listHtml({ kind, satellites = [] }, now) {
+  if (!satellites.length || kind === 'text') return '';
+  const items = satellites.slice(0, MOST_LISTED).map((satellite) => {
+    const { norad_id: id, name, altitude_km, distance_km } = satellite;
+    const facts = [
+      Number.isFinite(altitude_km) && `${Math.round(altitude_km)} km high`,
+      Number.isFinite(distance_km) && `${Math.round(distance_km)} km away`,
+    ].filter(Boolean);
+    return `<button type="button" class="argus-item${satellite.is_threat ? ' argus-threat' : ''}" data-norad="${escapeHtml(id)}">
+      <span>${escapeHtml(name || `NORAD ${id}`)}</span><small>${facts.join(' · ') || `NORAD ${escapeHtml(id)}`}</small></button>`;
+  });
+  const isOnGlobe = kind === 'scan' || kind === 'report';
+  const notes = [
+    satellites.length > items.length &&
+      `The nearest ${items.length} of ${count(satellites.length)}.`,
+    isOnGlobe &&
+      `The pins stay where the satellites were at ${new Date(now).toISOString().slice(11, 16)} UTC.`,
+  ].filter(Boolean);
+  return `
+    <div class="argus-list">${items.join('')}</div>
+    ${notes.length ? `<p class="argus-note">${notes.join(' ')}</p>` : ''}`;
+}
 
 export function createArgusPanel({
   container,
@@ -36,279 +208,165 @@ export function createArgusPanel({
   let isGeneratingReport = false;
   let destroyed = false;
 
-  // Build the panel markup
-  container.innerHTML = `
-    <div class="argus-container" style="display: flex; flex-direction: column; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #cbd5e1; padding: 6px; pointer-events: auto !important;">
-      
-      <!-- Top Status & Space Weather -->
-      <div class="argus-weather-strip" style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(103, 232, 249, 0.2); border-radius: 6px; padding: 6px 10px; pointer-events: auto;">
-        <span style="display: flex; align-items: center; gap: 6px;">
-          <span class="argus-pulse-dot" style="width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px #22c55e;"></span>
-          <strong style="color: #67e8f9; font-size: 11px;">ARGUS ONLINE</strong>
-        </span>
-        <span id="argus-weather-badge" style="color: #94a3b8; font-size: 10px;">SW: Loading...</span>
-      </div>
+  container.innerHTML = MARKUP;
+  const element = (name) => container.querySelector(`#argus-${name}`);
 
-      <!-- Target Search & Quick Presets -->
-      <div class="argus-search-section" style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(100, 200, 255, 0.2); border-radius: 6px; padding: 8px; pointer-events: auto;">
-        <div style="color: #38bdf8; font-weight: 600; margin-bottom: 6px; letter-spacing: 1px; font-size: 10px;">TARGET RECONNAISSANCE</div>
-        <div style="display: flex; gap: 6px;">
-          <input id="argus-search-input" type="text" placeholder="NORAD ID (e.g. 25544)" value="25544" style="flex: 1; background: #0b1120; border: 1px solid rgba(100, 200, 255, 0.3); color: #f8fafc; border-radius: 4px; padding: 4px 8px; font-family: inherit; font-size: 11px; outline: none; pointer-events: auto;" />
-          <button id="argus-search-btn" type="button" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #67e8f9; border-radius: 4px; padding: 4px 10px; font-weight: 600; cursor: pointer; font-family: inherit; font-size: 10px; pointer-events: auto;">ANALYZE</button>
-        </div>
-        <div class="argus-preset-chips" style="display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap;">
-          <button type="button" class="argus-chip-btn" data-norad="25544" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">ISS (25544)</button>
-          <button type="button" class="argus-chip-btn" data-norad="48274" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">TIANGONG (48274)</button>
-          <button type="button" class="argus-chip-btn" data-norad="42945" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">YAOGAN-30 02A (42945)</button>
-          <button type="button" class="argus-chip-btn" data-norad="44804" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">CARTOSAT-3 (44804)</button>
-          <button type="button" class="argus-chip-btn" data-norad="44714" style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(100, 200, 255, 0.25); color: #94a3b8; border-radius: 3px; font-size: 9px; padding: 2px 6px; cursor: pointer; pointer-events: auto;">STARLINK-1008 (44714)</button>
-        </div>
-      </div>
+  const searchInput = element('search-input');
+  const answerEl = element('answer');
+  const nameEl = element('sat-name');
+  const tagEl = element('sat-tag');
+  const altitudeEl = element('sat-alt');
+  const historyEl = element('history');
+  const historyBody = element('history-body');
+  const trackButton = element('track-target-btn');
+  const reportButton = element('generate-report-btn');
+  const reportBody = element('report-body');
 
-      <!-- Strategic Airspace & POI Scanner -->
-      <div class="argus-poi-section" style="background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(100, 200, 255, 0.15); border-radius: 6px; padding: 8px; pointer-events: auto;">
-        <div style="color: #38bdf8; font-weight: 600; margin-bottom: 6px; letter-spacing: 1px; font-size: 10px;">STRATEGIC AIRSPACE SCANNER</div>
-        <div style="display: flex; gap: 6px;">
-          <select id="argus-poi-select" style="flex: 1; background: #0f172a; border: 1px solid rgba(100, 200, 255, 0.3); color: #f8fafc; border-radius: 4px; padding: 4px 6px; font-family: inherit; font-size: 10px; pointer-events: auto; outline: none;">
-            <option value="ladakh">Ladakh (LAC Border)</option>
-            <option value="loc">Srinagar (LoC Border)</option>
-            <option value="siachen">Siachen Glacier</option>
-            <option value="delhi">New Delhi Command</option>
-            <option value="andaman">Port Blair / Malacca</option>
-            <option value="indian_ocean">Central IOR SLOC</option>
-            <option value="mumbai">Western Naval Command</option>
-            <option value="vizag">Eastern Naval Command</option>
-          </select>
-          <button id="argus-scan-btn" type="button" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #67e8f9; border-radius: 4px; padding: 4px 10px; font-weight: 600; cursor: pointer; font-family: inherit; font-size: 10px; pointer-events: auto;">SCAN</button>
-        </div>
-        <div id="argus-poi-results" style="margin-top: 6px; max-height: 120px; overflow-y: auto; display: none; pointer-events: auto;"></div>
-      </div>
+  const getViewer = () => viewer || window.__godsEyeView?.viewer || null;
 
-      <!-- Active Target Telemetry & Satellite DNA -->
-      <div id="argus-target-card" style="background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(100, 200, 255, 0.25); border-radius: 6px; padding: 10px; pointer-events: auto;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
-          <div>
-            <div id="argus-sat-name" style="color: #67e8f9; font-weight: 700; font-size: 13px; letter-spacing: 0.5px;">NO TARGET</div>
-            <div id="argus-sat-ids" style="color: #94a3b8; font-size: 10px;">NORAD: —</div>
-          </div>
-          <span id="argus-sat-tag" style="padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: 600; background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4);">NO DATA</span>
-        </div>
+  function show(name, text) {
+    element(name).textContent = text;
+  }
+  function showIf(name, text) {
+    show(name, text || '');
+    element(name).hidden = !text;
+  }
 
-        <!-- Astrodynamics Grid -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: rgba(10, 14, 23, 0.5); padding: 8px; border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.1);">
-          <div>
-            <span style="color: #64748b; font-size: 9px;">ALTITUDE</span>
-            <div id="argus-sat-alt" style="color: #f1f5f9; font-weight: 600;">N/A</div>
-          </div>
-          <div>
-            <span style="color: #64748b; font-size: 9px;">VELOCITY</span>
-            <div id="argus-sat-vel" style="color: #f1f5f9; font-weight: 600;">N/A</div>
-          </div>
-          <div>
-            <span style="color: #64748b; font-size: 9px;">DRY MASS</span>
-            <div id="argus-sat-mass" style="color: #f1f5f9; font-weight: 600;">N/A</div>
-          </div>
-          <div>
-            <span style="color: #64748b; font-size: 9px;">ORIGIN / NATION</span>
-            <div id="argus-sat-country" style="color: #f1f5f9; font-weight: 600;">N/A</div>
-          </div>
-          <div style="grid-column: 1 / -1;">
-            <span style="color: #64748b; font-size: 9px;">MISSION</span>
-            <div id="argus-sat-mission" style="color: #f1f5f9; font-weight: 600;">N/A</div>
-            <div id="argus-mission-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;"></div>
-          </div>
-        </div>
+  // ── Status and space weather ──
+  async function refreshStatus() {
+    const { status, error } = await argusClient.getStatus();
+    if (destroyed) return;
+    show('status', status ? 'ARGUS ONLINE' : 'ARGUS OFFLINE');
+    element('status').dataset.state = status ? 'online' : 'offline';
+    show(
+      'numbers',
+      status
+        ? `${count(status.satellites)} satellites and ${count(status.orbits)} orbits stored, the newest ${ageText(status.newest_orbit)}`
+        : error,
+    );
+  }
 
-        <!-- Orbit compared with sister satellites, or with the orbit class -->
-        <div style="margin-top: 10px; padding: 6px; background: rgba(10, 14, 23, 0.4); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.1);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <span style="font-size: 10px; color: #38bdf8;">ORBIT CHECK</span>
-            <strong id="argus-anomaly-status" style="color: #94a3b8; font-size: 10px;">NO DATA</strong>
-          </div>
-          <div id="argus-anomaly-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
-        </div>
-
-        <!-- Sudden changes, such as manoeuvres, in the stored orbits -->
-        <div style="margin-top: 6px; padding: 6px; background: rgba(10, 14, 23, 0.4); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.1);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <span style="font-size: 10px; color: #38bdf8;">ORBIT CHANGES</span>
-            <strong id="argus-changes-status" style="color: #94a3b8; font-size: 10px;">NO DATA</strong>
-          </div>
-          <div id="argus-changes-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
-        </div>
-
-        <!-- Group of satellites that share the orbit -->
-        <div style="margin-top: 6px; padding: 6px; background: rgba(10, 14, 23, 0.4); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.1);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <span style="font-size: 10px; color: #38bdf8;">SIMILAR ORBITS</span>
-            <strong id="argus-group-status" style="color: #94a3b8; font-size: 10px;">NO DATA</strong>
-          </div>
-          <div id="argus-group-explanation" style="font-size: 9px; color: #94a3b8; line-height: 1.4;">No result for this object.</div>
-        </div>
-
-        <!-- Multi-Source Verification -->
-        <div style="margin-top: 8px; display: flex; justify-content: space-between; font-size: 9px; color: #94a3b8;">
-          <span>SOURCES: <span id="argus-sources" style="color: #67e8f9;">N/A</span></span>
-          <span id="argus-conf-badge" style="color: #4ade80; font-weight: 600;">CONFIDENCE N/A</span>
-        </div>
-
-        <!-- 3D Globe Track Action -->
-        <div style="margin-top: 10px; display: flex; gap: 6px;">
-          <button id="argus-track-target-btn" type="button" style="width: 100%; background: linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(16, 185, 129, 0.25)); border: 1px solid #22c55e; color: #4ade80; border-radius: 5px; padding: 6px 10px; font-weight: 700; font-family: inherit; font-size: 10px; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 6px; letter-spacing: 0.5px; pointer-events: auto;">
-            <span>🎯 TRACK ON 3D GLOBE</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Intelligence Briefing Button & Container -->
-      <div class="argus-report-section" style="display: flex; flex-direction: column; gap: 6px; pointer-events: auto;">
-        <button id="argus-generate-report-btn" type="button" style="width: 100%; background: linear-gradient(135deg, rgba(6, 182, 212, 0.3), rgba(59, 130, 246, 0.3)); border: 1px solid #38bdf8; border-radius: 6px; padding: 7px; color: #e0f2fe; font-family: inherit; font-size: 10px; font-weight: 700; cursor: pointer; letter-spacing: 1px; display: flex; justify-content: center; align-items: center; gap: 6px; pointer-events: auto;">
-          <span>GENERATE AI BRIEFING</span>
-        </button>
-
-        <div id="argus-report-body" style="background: rgba(10, 14, 23, 0.95); border: 1px solid rgba(100, 200, 255, 0.25); border-radius: 6px; padding: 10px; max-height: 240px; overflow-y: auto; display: none; line-height: 1.5; font-size: 10px; white-space: pre-wrap; pointer-events: auto;">
-        </div>
-      </div>
-
-    </div>
-  `;
-
-  // Grab elements
-  const weatherBadge = container.querySelector('#argus-weather-badge');
-  const searchInput = container.querySelector('#argus-search-input');
-  const searchBtn = container.querySelector('#argus-search-btn');
-  const trackTargetBtn = container.querySelector('#argus-track-target-btn');
-
-  const poiSelect = container.querySelector('#argus-poi-select');
-  const scanBtn = container.querySelector('#argus-scan-btn');
-  const poiResults = container.querySelector('#argus-poi-results');
-
-  const satNameEl = container.querySelector('#argus-sat-name');
-  const satIdsEl = container.querySelector('#argus-sat-ids');
-  const satTagEl = container.querySelector('#argus-sat-tag');
-  const satAltEl = container.querySelector('#argus-sat-alt');
-  const satVelEl = container.querySelector('#argus-sat-vel');
-  const satMassEl = container.querySelector('#argus-sat-mass');
-  const satCountryEl = container.querySelector('#argus-sat-country');
-  const satMissionEl = container.querySelector('#argus-sat-mission');
-  const missionExplanationEl = container.querySelector(
-    '#argus-mission-explanation',
-  );
-
-  const anomStatusEl = container.querySelector('#argus-anomaly-status');
-  const anomExplanationEl = container.querySelector('#argus-anomaly-explanation');
-  const changesStatusEl = container.querySelector('#argus-changes-status');
-  const changesExplanationEl = container.querySelector(
-    '#argus-changes-explanation',
-  );
-  const groupStatusEl = container.querySelector('#argus-group-status');
-  const groupExplanationEl = container.querySelector('#argus-group-explanation');
-  const confBadgeEl = container.querySelector('#argus-conf-badge');
-  const sourcesEl = container.querySelector('#argus-sources');
-
-  const reportBtn = container.querySelector('#argus-generate-report-btn');
-  const reportBody = container.querySelector('#argus-report-body');
-
-  // Refresh space weather
   async function refreshWeather() {
-    try {
-      const w = await argusClient.getSpaceWeather();
-      if (w && !destroyed && weatherBadge) {
-        const kp = w.kp_index?.kp ?? 'N/A';
-        const speed = w.solar_wind?.speed_kms;
-        const wind = Number.isFinite(speed) ? `${Math.round(speed)} km/s` : 'N/A';
-        weatherBadge.textContent = `Kp: ${kp} · SW: ${wind}`;
-        weatherBadge.style.color = w.status_color === 'red' ? '#f87171' : (w.status_color === 'yellow' ? '#facc15' : (w.status_color === 'green' ? '#4ade80' : '#94a3b8'));
-      }
-    } catch {
-      // Graceful fallback
-    }
+    const weather = await argusClient.getSpaceWeather();
+    if (!weather || destroyed) return;
+    const speed = weather.solar_wind?.speed_kms;
+    const wind = Number.isFinite(speed) ? `${Math.round(speed)} km/s` : 'N/A';
+    show('weather-badge', `Kp: ${weather.kp_index?.kp ?? 'N/A'} · SW: ${wind}`);
+    element('weather-badge').dataset.color = weather.status_color;
   }
-  refreshWeather();
-  const weatherInterval = setInterval(refreshWeather, 60_000);
 
+  // ── The data of one satellite ──
   function showPosition(summary) {
-    satAltEl.textContent = summary.altitude_km ? `${summary.altitude_km.toFixed(0)} km` : 'N/A';
-    satVelEl.textContent = summary.velocity_km_s ? `${summary.velocity_km_s.toFixed(2)} km/s` : 'N/A';
+    const { altitude_km, velocity_km_s, origins } = summary;
+    altitudeEl.textContent = altitude_km
+      ? `${altitude_km.toFixed(0)} km`
+      : 'N/A';
+    show('sat-vel', velocity_km_s ? `${velocity_km_s.toFixed(2)} km/s` : 'N/A');
+    show('sat-pos', positionText(summary));
+    showIf('position-warning', summary.position_warning);
+    show(
+      'orbit-origin',
+      origins?.altitude_km
+        ? originText(origins.altitude_km)
+        : origins
+          ? 'No source gives an orbit.'
+          : '',
+    );
   }
 
-  // Update target display
+  function showOrbit(summary) {
+    const number = (value, unit) =>
+      Number.isFinite(value) ? `${count(value)}${unit}` : 'N/A';
+    show('sat-perigee', number(summary.perigee_km, ' km'));
+    show('sat-apogee', number(summary.apogee_km, ' km'));
+    show('sat-tilt', number(summary.inclination_deg, '°'));
+    show('sat-period', number(summary.period_min, ' min'));
+  }
+
+  function showResult(name, text, color, explanation) {
+    show(`${name}-status`, text);
+    element(`${name}-status`).style.color = color;
+    show(`${name}-explanation`, explanation || 'No result for this object.');
+  }
+
   function updateTarget(summary) {
     if (!summary || destroyed) return;
+    const isNew = summary.norad_id !== currentSummary?.norad_id;
     currentSummary = summary;
     activeSatelliteId = summary.norad_id;
 
-    if (searchInput) {
-      searchInput.value = summary.norad_id;
-    }
-
-    satNameEl.textContent = summary.name || `SAT-${summary.norad_id}`;
-    satIdsEl.textContent = `NORAD: ${summary.norad_id} · ${summary.cospar_id || 'N/A'}`;
-    satTagEl.textContent = summary.orbit_class || 'NO DATA';
-
+    nameEl.textContent = summary.name || `SAT-${summary.norad_id}`;
+    show(
+      'sat-ids',
+      `NORAD: ${summary.norad_id} · ${summary.cospar_id || 'N/A'}`,
+    );
+    show(
+      'name-origin',
+      summary.origins?.name ? originText(summary.origins.name) : '',
+    );
+    showIf('sat-error', summary.error);
     showPosition(summary);
-    satMassEl.textContent = summary.mass_kg ? `${Math.round(summary.mass_kg).toLocaleString()} kg` : 'N/A';
-    satCountryEl.textContent = summary.country || 'N/A';
-    satMissionEl.textContent = missionText(summary);
-    missionExplanationEl.textContent =
-      summary.mission_estimate_explanation || '';
+    showOrbit(summary);
+    element('facts').innerHTML = factsHtml(summary);
 
     const orbitCheck = orbitCheckText(summary);
-    const isAnomaly = Boolean(summary.is_anomaly);
-    const isThreat = summary.is_threat;
-    anomExplanationEl.textContent = summary.anomaly_explanation || 'No result for this object.';
-
-    if (isAnomaly || isThreat) {
-      anomStatusEl.textContent = isThreat ? `THREAT · ${orbitCheck}` : orbitCheck;
-      anomStatusEl.style.color = '#ef4444';
-      satTagEl.style.background = 'rgba(239, 68, 68, 0.2)';
-      satTagEl.style.color = '#ef4444';
-      satTagEl.style.border = '1px solid rgba(239, 68, 68, 0.4)';
-    } else {
-      anomStatusEl.textContent = orbitCheck;
-      // A weak check misses most unusual orbits, so it does not get a green light.
-      const isSure = summary.is_anomaly === false && !summary.anomaly_weak_check;
-      anomStatusEl.style.color = isSure ? '#4ade80' : '#94a3b8';
-      satTagEl.style.background = 'rgba(34, 197, 94, 0.2)';
-      satTagEl.style.color = '#4ade80';
-      satTagEl.style.border = '1px solid rgba(34, 197, 94, 0.4)';
-    }
-
-    const hasReentered = summary.status === 'Decayed';
-    if (hasReentered) {
+    const isWarning = Boolean(summary.is_anomaly || summary.is_threat);
+    // A weak check misses most unusual orbits, so it does not get a green light.
+    const isSure = summary.is_anomaly === false && !summary.anomaly_weak_check;
+    tagEl.textContent = summary.orbit_class || 'NO DATA';
+    tagEl.dataset.tone = isWarning ? 'red' : 'green';
+    showResult(
+      'anomaly',
+      summary.is_threat ? `THREAT · ${orbitCheck}` : orbitCheck,
+      isWarning ? '#ef4444' : isSure ? '#4ade80' : '#94a3b8',
+      summary.anomaly_explanation,
+    );
+    if (summary.status === 'Decayed') {
       const day = summary.decay_date ? ` on ${summary.decay_date}` : '';
-      satTagEl.textContent = 'RE-ENTERED';
-      satTagEl.style.background = 'rgba(250, 204, 21, 0.15)';
-      satTagEl.style.color = '#facc15';
-      satTagEl.style.border = '1px solid rgba(250, 204, 21, 0.4)';
-      anomStatusEl.textContent = 'NOT IN ORBIT';
-      anomStatusEl.style.color = '#facc15';
-      anomExplanationEl.textContent = `This object re-entered the atmosphere${day}. It is no longer in space.`;
+      tagEl.textContent = 'RE-ENTERED';
+      tagEl.dataset.tone = 'yellow';
+      showResult(
+        'anomaly',
+        'NOT IN ORBIT',
+        '#facc15',
+        `This object re-entered the atmosphere${day}. It is no longer in space.`,
+      );
     }
+    showResult(
+      'changes',
+      orbitChangesText(summary),
+      summary.orbit_changes ? '#facc15' : '#94a3b8',
+      summary.orbit_changes_explanation,
+    );
+    showResult(
+      'group',
+      orbitGroupText(summary),
+      summary.orbit_group_size ? '#f1f5f9' : '#94a3b8',
+      summary.orbit_group_explanation,
+    );
 
-    changesStatusEl.textContent = orbitChangesText(summary);
-    changesStatusEl.style.color = summary.orbit_changes ? '#facc15' : '#94a3b8';
-    changesExplanationEl.textContent =
-      summary.orbit_changes_explanation || 'No result for this object.';
+    show('sources', summary.sources?.join(' · ') || 'N/A');
+    showIf(
+      'sources-failed',
+      summary.sources_failed?.length
+        ? `${summary.sources_failed.join(' and ')} gave nothing, so values can be missing.`
+        : '',
+    );
+    show(
+      'conf-badge',
+      Number.isFinite(summary.confidence_score)
+        ? `CONFIDENCE ${summary.confidence_score.toFixed(1)}`
+        : 'CONFIDENCE N/A',
+    );
 
-    groupStatusEl.textContent = orbitGroupText(summary);
-    groupStatusEl.style.color = summary.orbit_group_size ? '#f1f5f9' : '#94a3b8';
-    groupExplanationEl.textContent =
-      summary.orbit_group_explanation || 'No result for this object.';
-
-    sourcesEl.textContent = summary.sources?.length ? summary.sources.join(' · ') : 'N/A';
-    confBadgeEl.textContent = Number.isFinite(summary.confidence_score)
-      ? `${Math.round(summary.confidence_score * 100)}% CONFIDENCE`
-      : 'CONFIDENCE N/A';
-
-    // Clear old report when target switches
-    if (reportBody) {
-      reportBody.style.display = 'none';
+    // They belong to the satellite that was shown before
+    if (isNew) {
+      reportBody.hidden = true;
       reportBody.textContent = '';
+      loadHistory();
     }
   }
 
-  // Load satellite profile
   let latestRequest = 0;
   async function loadSatellite(noradId) {
     const request = ++latestRequest;
@@ -316,378 +374,243 @@ export function createArgusPanel({
     // A slow answer must not replace the satellite that was chosen after it
     if (destroyed || request !== latestRequest) return;
     // Without a summary, clear the card instead of leaving the previous satellite's data.
-    updateTarget(
-      summary ?? {
-        norad_id: noradId,
-        anomaly_explanation: error,
-        orbit_changes_explanation: error,
-        orbit_group_explanation: error,
-      },
-    );
+    updateTarget(summary ?? { norad_id: noradId, error });
   }
-  loadSatellite(25544);
 
   // Only the position changes. The report and what the user types stay as they are.
   async function refreshPosition() {
-    if (doc?.hidden || !satAltEl || currentSummary?.altitude_km == null) return;
+    if (doc?.hidden || currentSummary?.altitude_km == null) return;
     const request = latestRequest;
-    const { summary } = await argusClient.loadSummary(activeSatelliteId);
+    const { summary, error } = await argusClient.loadSummary(activeSatelliteId);
     if (destroyed || request !== latestRequest) return;
     // Without a new answer the old position is wrong, so it is not shown any longer
-    showPosition(summary ?? {});
+    showPosition(summary ?? { position_warning: `No new position: ${error}` });
   }
-  const positionInterval = setInterval(refreshPosition, REFRESH_MS);
 
-  // Allow clicking anywhere on the header when collapsed to expand
-  const panel = container.closest?.('#argus-panel');
-  if (panel) {
-    const header = panel.querySelector('.panel-header');
-    if (header) {
-      header.style.cursor = 'pointer';
-      header.addEventListener('click', (e) => {
-        if (e.target.closest('.panel-collapse-btn')) return;
-        if (panel.classList.contains('collapsed')) {
-          panel.querySelector('[data-collapse-target="argus-panel"]')?.click();
-        }
-      });
+  async function loadHistory() {
+    if (!historyEl.open) return;
+    const askedId = activeSatelliteId;
+    historyBody.textContent = 'Reading the stored orbits...';
+    const { history, error } = await argusClient.getHistory(askedId);
+    if (destroyed || askedId !== activeSatelliteId) return;
+    if (history) {
+      historyBody.innerHTML = historyHtml(history);
+      connectCurves(historyBody, history);
+    } else {
+      historyBody.textContent = error;
+    }
+  }
+  historyEl.addEventListener('toggle', loadHistory);
+
+  // ── Questions and their answers ──
+  let found = null; // The satellites of the scan on the globe, or null without a scan
+  let isIsolated = false;
+  function isolate(isWanted) {
+    isIsolated = isWanted;
+    isolateSatellites(dataManager, isWanted ? found : null);
+    element('scan-controls').hidden = !found;
+    element('isolation').hidden = !found?.length;
+    show(
+      'isolation',
+      isWanted
+        ? 'SHOW ALL SATELLITES'
+        : `SHOW ONLY THE ${count(found?.length ?? 0)} FOUND`,
+    );
+  }
+  function removeScan() {
+    clearScan(getViewer());
+    found = null;
+    isolate(false);
+  }
+  element('isolation').addEventListener('click', () => isolate(!isIsolated));
+  element('clear-scan').addEventListener('click', removeScan);
+
+  function openSatellite(noradId) {
+    // Otherwise it stays hidden behind a scan of another place
+    if (isIsolated && !found.includes(noradId)) isolate(false);
+    loadSatellite(noradId);
+    onTrackSatellite(noradId);
+  }
+
+  async function showOnGlobe({ kind, place, satellites }) {
+    if (dataManager && !dataManager.isEnabled('satellites')) {
+      try {
+        await dataManager.setEnabled('satellites', true, { origin: 'user' });
+      } catch (err) {
+        console.warn('[ARGUS] The satellite layer is not available:', err);
+      }
+    }
+    // High enough to see the whole ring and the satellites above it
+    if (place)
+      onFlyToLocation(
+        place.latitude,
+        place.longitude,
+        place.radius_km ? place.radius_km * METERS_ABOVE_KM : undefined,
+      );
+    try {
+      await showScan(getViewer(), satellites, place);
+    } catch (err) {
+      console.warn('[ARGUS] Cannot draw on the globe:', err);
+    }
+    found = satellites.map((satellite) => satellite.norad_id);
+    isolate(found.length > 0);
+    // The globe stays at the place. Following a satellite would leave it at once
+    if (kind === 'scan' && found.length) loadSatellite(found[0]);
+  }
+
+  async function showAnswer(question, answer) {
+    const { kind, text, norad_id: noradId, place } = answer;
+    const origin =
+      kind === 'satellite'
+        ? 'The card below shows where each value comes from.'
+        : answer.origin;
+    answerEl.hidden = false;
+    answerEl.innerHTML = `
+      <div class="argus-question">${escapeHtml(question)}</div>
+      <div class="argus-text${kind === 'error' ? ' argus-conflict' : ''}">${markdownToHtml(text)}</div>
+      ${origin ? `<div class="argus-origin">${escapeHtml(origin)}</div>` : ''}
+      ${listHtml(answer, Date.now())}`;
+
+    if (kind === 'scan' || (kind === 'report' && answer.satellites.length)) {
+      await showOnGlobe(answer);
+    } else if (kind === 'passes') {
+      loadSatellite(noradId);
+    } else if (kind !== 'error' && noradId) {
+      if (found) removeScan();
+      openSatellite(noradId);
+    } else if (place) {
+      onFlyToLocation(place.latitude, place.longitude);
     }
   }
 
-  // Handle direct NORAD Search / Analyze
+  // With these, "And what does it do?" is understood
+  const conversation = [];
+  let latestQuestion = 0;
+  async function ask(question) {
+    const request = ++latestQuestion;
+    showAnswer(question, {
+      kind: 'waiting',
+      text: 'Looking for the answer. A question for the language model can take a minute or two...',
+    });
+    const answer = await argusClient.askQuestion(
+      question,
+      conversation.slice(-MOST_MESSAGES),
+      viewedPlace(getViewer()),
+    );
+    if (destroyed || request !== latestQuestion) return;
+    if (answer.kind !== 'error')
+      conversation.push(
+        { role: 'user', content: question },
+        {
+          role: 'assistant',
+          content: answer.text.slice(0, MOST_CHARACTERS),
+        },
+      );
+    await showAnswer(question, answer);
+  }
+
   async function handleSearch() {
-    const raw = searchInput.value.trim();
-    const noradId = parseInt(raw, 10);
-    if (!noradId || isNaN(noradId)) {
-      searchInput.style.borderColor = '#ef4444';
-      setTimeout(() => { searchInput.style.borderColor = 'rgba(100, 200, 255, 0.3)'; }, 1500);
-      return;
-    }
-    searchBtn.textContent = '...';
-    searchBtn.disabled = true;
-    await loadSatellite(noradId);
-    searchBtn.textContent = 'ANALYZE';
-    searchBtn.disabled = false;
+    const question = searchInput.value.trim();
+    searchInput.value = '';
+    if (question) await ask(question);
   }
-
-  searchBtn.addEventListener('click', handleSearch);
+  element('search-btn').addEventListener('click', handleSearch);
   searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleSearch();
   });
+  element('scan-btn').addEventListener('click', () =>
+    ask(`Satellites over ${element('poi-select').value}`),
+  );
 
-  // Preset chips click
-  container.querySelectorAll('.argus-chip-btn').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const nid = Number(chip.dataset.norad);
-      if (searchInput) searchInput.value = nid;
-      loadSatellite(nid);
-    });
+  container.addEventListener('click', ({ target }) => {
+    const button = target.closest?.('[data-norad], [data-question]');
+    if (button?.dataset.question) ask(button.dataset.question);
+    else if (button) openSatellite(Number(button.dataset.norad));
   });
 
-  // Direct 3D Globe Track Button on target card
-  trackTargetBtn.addEventListener('click', () => {
-    if (activeSatelliteId) {
-      onTrackSatellite(activeSatelliteId);
-      trackTargetBtn.textContent = `✓ TRACKING NORAD ${activeSatelliteId}`;
-      trackTargetBtn.style.background = 'rgba(34, 197, 94, 0.4)';
-      setTimeout(() => {
-        if (!destroyed && trackTargetBtn) {
-          trackTargetBtn.textContent = '🎯 TRACK ON 3D GLOBE';
-          trackTargetBtn.style.background = 'linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(16, 185, 129, 0.25))';
-        }
-      }, 3000);
-    }
+  trackButton.addEventListener('click', async () => {
+    const noradId = activeSatelliteId;
+    const isTracked = await onTrackSatellite(noradId);
+    trackButton.textContent =
+      isTracked === false
+        ? 'NOT AMONG THE SATELLITES ON THE GLOBE'
+        : `✓ TRACKING NORAD ${noradId}`;
+    setTimeout(() => {
+      if (!destroyed) trackButton.textContent = TRACK;
+    }, 3000);
   });
 
-  function showScanMessage(text, color) {
-    poiResults.style.display = 'block';
-    poiResults.innerHTML = '<div style="font-size: 10px; padding: 4px;"></div>';
-    const message = poiResults.querySelector('div');
-    message.style.color = color;
-    message.textContent = text;
-  }
-
-  // Strategic Scan Button
-  scanBtn.addEventListener('click', async () => {
-    const locKey = poiSelect.value;
-    scanBtn.textContent = 'SCANNING...';
-    scanBtn.disabled = true;
-
-    try {
-      // 1. Ensure the satellites layer is enabled so orbits and satellite primitives appear
-      if (dataManager && !dataManager.isEnabled('satellites')) {
-        try {
-          await dataManager.setEnabled('satellites', true, { origin: 'user' });
-        } catch (layerErr) {
-          console.warn('[ARGUS] Enabling satellites layer warning:', layerErr);
-        }
-      }
-
-      // 2. Discover live satellites overhead from ARGUS
-      const res = await argusClient.discoverStrategicLocation(locKey);
-      scanBtn.textContent = 'SCAN';
-      scanBtn.disabled = false;
-
-      if (!res || res.success === false) {
-        showScanMessage(`Scan failed: ${res?.error || 'ARGUS did not answer.'}`, '#ef4444');
-        return;
-      }
-
-      // Extract coordinates: discovery endpoint returns location.latitude/longitude
-      const lat = res?.location?.latitude ?? res?.coordinates?.[0];
-      const lon = res?.location?.longitude ?? res?.coordinates?.[1];
-
-      // 3. Smoothly fly camera to the strategic POI
-      if (Number.isFinite(lat) && Number.isFinite(lon) && typeof onFlyToLocation === 'function') {
-        onFlyToLocation(lat, lon);
-      }
-
-      // 4. Render 3D radar perimeter and overhead satellite markers directly on the Cesium globe
-      const cesViewer = viewer || window.__godsEyeView?.viewer;
-      let Cesium = window.Cesium || window.__CESIUM__;
-      if (!Cesium) {
-        try {
-          const mod = await import('cesium');
-          Cesium = mod.default || mod;
-        } catch {}
-      }
-
-      const satsFound = res?.satellites || [];
-      const norads = res?.norad_ids || satsFound.map((s) => s.norad_id);
-
-      // 4. AIRSPACE ISOLATION: Hide all other global satellites so only this corridor is focused
-      const satLayer =
-        dataManager?.layers?.get?.('satellites')?.module ||
-        dataManager?.getLayer?.('satellites')?.module ||
-        dataManager?.getLayer?.('satellites');
-      if (norads && norads.length > 0) {
-        if (satLayer?.setAirspaceIsolation) {
-          satLayer.setAirspaceIsolation(norads);
-        } else if (dataManager?.setLayerParams) {
-          dataManager.setLayerParams('satellites', { isolatedNorads: norads });
-        }
-      }
-
-      if (cesViewer?.entities && Cesium?.Cartesian3) {
-        // Clear previous scan radar entities
-        const toRemove = [];
-        cesViewer.entities.values.forEach((ent) => {
-          if (ent._argusRadarEntity) toRemove.push(ent);
-        });
-        toRemove.forEach((ent) => cesViewer.entities.remove(ent));
-        clearArgusLabels(ARGUS_OVERHEAD_LABELS);
-
-        if (Number.isFinite(lat) && Number.isFinite(lon)) {
-          // Draw glowing radar perimeter on the ground at the strategic location
-          cesViewer.entities.add({
-            name: `ARGUS Airspace: ${locKey.toUpperCase()}`,
-            position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
-            ellipse: {
-              semiMajorAxis: 250000.0,
-              semiMinorAxis: 250000.0,
-              material: Cesium.Color.fromCssColorString('rgba(56, 189, 248, 0.15)'),
-              outline: true,
-              outlineColor: Cesium.Color.fromCssColorString('rgba(56, 189, 248, 0.85)'),
-              outlineWidth: 2,
-            },
-            _argusRadarEntity: true,
-          });
-
-          const primeNid = norads[0];
-          // Draw 3D satellite pins & radar acquisition beams for overhead satellites (up to 25)
-          const labels = [];
-          for (const sat of satsFound.slice(0, 25)) {
-            if ([sat.latitude, sat.longitude, sat.altitude_km].every(Number.isFinite)) {
-              const altM = sat.altitude_km * 1000;
-              const satPos = Cesium.Cartesian3.fromDegrees(sat.longitude, sat.latitude, altM);
-              const isPrime = primeNid && sat.norad_id === primeNid;
-              labels.push(overheadLabel(sat, satPos, isPrime));
-              cesViewer.entities.add({
-                name: sat.name || `NORAD ${sat.norad_id}`,
-                position: satPos,
-                point: {
-                  pixelSize: isPrime ? 12 : 9,
-                  color: isPrime
-                    ? Cesium.Color.fromCssColorString('#facc15')
-                    : Cesium.Color.fromCssColorString('#38bdf8'),
-                  outlineColor: Cesium.Color.WHITE,
-                  outlineWidth: 2,
-                  disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                },
-                polyline: {
-                  positions: [
-                    Cesium.Cartesian3.fromDegrees(lon, lat, 0),
-                    satPos,
-                  ],
-                  width: isPrime ? 2.5 : 1.5,
-                  material: new Cesium.PolylineDashMaterialProperty({
-                    color: isPrime
-                      ? Cesium.Color.fromCssColorString('rgba(250, 204, 21, 0.75)')
-                      : Cesium.Color.fromCssColorString('rgba(56, 189, 248, 0.45)'),
-                    dashLength: 16.0,
-                  }),
-                },
-                _argusRadarEntity: true,
-              });
-            }
-          }
-          showArgusLabels(ARGUS_OVERHEAD_LABELS, labels);
-        }
-      }
-
-      if (norads.length === 0) {
-        showScanMessage('No satellites detected in overhead corridor.', '#94a3b8');
-        return;
-      }
-
-      // 5. Populate POI results list with isolation header & satellite entries
-      let isAirspaceIsolated = true;
-      const isolationBarHtml = `
-        <div id="argus-isolation-control" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin-bottom: 6px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 4px;">
-          <span id="argus-isolation-status" style="color: #38bdf8; font-weight: 700; font-size: 9px; letter-spacing: 0.5px; display: flex; align-items: center; gap: 4px;">
-            <span style="display: inline-block; width: 6px; height: 6px; background: #38bdf8; border-radius: 50%; box-shadow: 0 0 6px #38bdf8;"></span>
-            AIRSPACE ISOLATED (${norads.length} SATS)
-          </span>
-          <button type="button" id="argus-isolation-toggle-btn" style="background: rgba(15, 23, 42, 0.85); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 1px 6px; cursor: pointer; font-weight: 600;">
-            SHOW ALL
-          </button>
-        </div>
-      `;
-
-      const itemsHtml = norads.slice(0, 8).map((nid, idx) => {
-        const satObj = satsFound.find((s) => s.norad_id === nid) || satsFound[idx];
-        const displayName = satObj?.name || `NORAD ${nid}`;
-        const altStr = satObj?.altitude_km ? `${Math.round(satObj.altitude_km)}km` : '';
-        return `
-          <div class="argus-poi-item" data-norad="${escapeHtml(nid)}" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin: 3px 0; background: rgba(15, 23, 42, 0.7); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.15); pointer-events: auto; cursor: pointer;">
-            <span style="color: #67e8f9; font-weight: 600; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px;" title="${escapeHtml(displayName)}">
-              ${escapeHtml(displayName)} ${altStr ? `<small style="color: #94a3b8; font-weight: 400;">(${altStr})</small>` : ''}
-            </span>
-            <button type="button" class="argus-poi-track-btn" data-norad="${escapeHtml(nid)}" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 2px 8px; cursor: pointer; font-weight: 600; pointer-events: auto;">TRACK</button>
-          </div>
-        `;
-      }).join('');
-
-      poiResults.style.display = 'block';
-      poiResults.innerHTML = isolationBarHtml + itemsHtml;
-
-      // Wire isolation toggle button
-      const isolationToggleBtn = poiResults.querySelector('#argus-isolation-toggle-btn');
-      const isolationStatus = poiResults.querySelector('#argus-isolation-status');
-      if (isolationToggleBtn && isolationStatus) {
-        isolationToggleBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          isAirspaceIsolated = !isAirspaceIsolated;
-          if (isAirspaceIsolated) {
-            if (satLayer?.setAirspaceIsolation) {
-              satLayer.setAirspaceIsolation(norads);
-            } else if (dataManager?.setLayerParams) {
-              dataManager.setLayerParams('satellites', { isolatedNorads: norads });
-            }
-            isolationStatus.innerHTML = `
-              <span style="display: inline-block; width: 6px; height: 6px; background: #38bdf8; border-radius: 50%; box-shadow: 0 0 6px #38bdf8;"></span>
-              AIRSPACE ISOLATED (${norads.length} SATS)
-            `;
-            isolationStatus.style.color = '#38bdf8';
-            isolationToggleBtn.textContent = 'SHOW ALL';
-            isolationToggleBtn.style.color = '#38bdf8';
-            isolationToggleBtn.style.borderColor = '#38bdf8';
-          } else {
-            if (satLayer?.setAirspaceIsolation) {
-              satLayer.setAirspaceIsolation(null);
-            } else if (dataManager?.setLayerParams) {
-              dataManager.setLayerParams('satellites', { isolatedNorads: null });
-            }
-            isolationStatus.innerHTML = `
-              <span style="display: inline-block; width: 6px; height: 6px; background: #a78bfa; border-radius: 50%; box-shadow: 0 0 6px #a78bfa;"></span>
-              GLOBAL SKY (ALL SATS)
-            `;
-            isolationStatus.style.color = '#a78bfa';
-            isolationToggleBtn.textContent = 'ISOLATE';
-            isolationToggleBtn.style.color = '#a78bfa';
-            isolationToggleBtn.style.borderColor = '#a78bfa';
-          }
-        });
-      }
-
-      // Wire track button clicks in scan results
-      poiResults.querySelectorAll('.argus-poi-track-btn').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const nid = Number(btn.dataset.norad);
-          if (searchInput) searchInput.value = nid;
-          loadSatellite(nid);
-          onTrackSatellite(nid);
-        });
-      });
-
-      // Also allow clicking row
-      poiResults.querySelectorAll('.argus-poi-item').forEach((item) => {
-        item.addEventListener('click', () => {
-          const nid = Number(item.dataset.norad);
-          if (searchInput) searchInput.value = nid;
-          loadSatellite(nid);
-          onTrackSatellite(nid);
-        });
-      });
-
-      // 6. Automatically track the prime overhead satellite on the 3D globe!
-      const primeNorad = norads[0];
-      if (primeNorad) {
-        if (searchInput) searchInput.value = primeNorad;
-        loadSatellite(primeNorad);
-        onTrackSatellite(primeNorad);
-      }
-
-    } catch (err) {
-      console.error('[ARGUS] Scan failed:', err);
-      showScanMessage(`Scan failed: ${err.message}`, '#ef4444');
-      scanBtn.textContent = 'SCAN';
-      scanBtn.disabled = false;
-    }
-  });
-
-  // Report Generation Button
-  reportBtn.addEventListener('click', async () => {
+  reportButton.addEventListener('click', async () => {
     if (isGeneratingReport) return;
     isGeneratingReport = true;
-    reportBtn.innerHTML = '<span>WRITING AI BRIEFING...</span>';
-    reportBody.style.display = 'block';
-    reportBody.textContent = 'Collecting the data, calculating the position, and asking a language model for the text. Its numbers are checked before you see them...';
+    reportButton.textContent = 'WRITING AI BRIEFING...';
+    reportBody.hidden = false;
+    reportBody.textContent =
+      'Collecting the data, calculating the position, and asking a language model for the text. Its numbers are checked before you see them...';
 
     const askedId = activeSatelliteId;
     const { report, error } = await argusClient.getReport(askedId);
     isGeneratingReport = false;
-    reportBtn.innerHTML = '<span>GENERATE AI BRIEFING</span>';
+    reportButton.textContent = REPORT;
 
     // The report belongs to the satellite it was asked for, not to one chosen since
     if (destroyed || askedId !== activeSatelliteId) return;
-    reportBody.textContent = report || `No report: ${error}`;
+    if (report) reportBody.innerHTML = markdownToHtml(report);
+    else reportBody.textContent = `No report: ${error}`;
   });
 
-  // Global listener for satellite tracking events
-  const onTrackHandler = (e) => {
-    const noradId = e.detail?.noradId || e.detail?.id;
-    if (noradId) {
-      loadSatellite(noradId);
-      // Ensure argus panel is expanded
-      const panel = doc.getElementById('argus-panel');
-      if (panel && panel.classList.contains('collapsed')) {
-        panel.classList.remove('collapsed');
-      }
-    }
+  // ── The panel itself ──
+  const panel = container.closest?.('#argus-panel');
+  const header = panel?.querySelector('.panel-header');
+  function expand() {
+    if (panel?.classList.contains('collapsed'))
+      panel.querySelector('[data-collapse-target="argus-panel"]')?.click();
+  }
+  if (header) {
+    // Allow clicking anywhere on the header when collapsed to expand
+    header.style.cursor = 'pointer';
+    header.addEventListener('click', (e) => {
+      if (!e.target.closest('.panel-collapse-btn')) expand();
+    });
+  }
+
+  const onTracked = ({ detail }) => {
+    const noradId = detail?.noradId || detail?.id;
+    if (!noradId) return;
+    loadSatellite(noradId);
+    expand();
   };
-  window.addEventListener('gev:satellite-tracked', onTrackHandler);
-  window.addEventListener('argus:satellite-selected', onTrackHandler);
+  // The voice control asks its questions itself and shows the answers here
+  const onAnswer = ({ detail }) => {
+    latestQuestion += 1;
+    expand();
+    showAnswer(detail.question, detail.answer);
+  };
+  window.addEventListener('gev:satellite-tracked', onTracked);
+  window.addEventListener('argus:satellite-selected', onTracked);
+  window.addEventListener('argus:answer', onAnswer);
+  window.addEventListener('argus:clear-scan', removeScan);
+
+  const timers = [
+    setInterval(refreshStatus, STATUS_MS),
+    setInterval(refreshWeather, STATUS_MS),
+    setInterval(refreshPosition, REFRESH_MS),
+  ];
+  refreshStatus();
+  refreshWeather();
+  loadSatellite(activeSatelliteId);
 
   return {
     updateTarget,
     loadSatellite,
+    ask,
     destroy() {
       destroyed = true;
-      clearInterval(weatherInterval);
-      clearInterval(positionInterval);
-      window.removeEventListener('gev:satellite-tracked', onTrackHandler);
-      window.removeEventListener('argus:satellite-selected', onTrackHandler);
+      timers.forEach(clearInterval);
+      window.removeEventListener('gev:satellite-tracked', onTracked);
+      window.removeEventListener('argus:satellite-selected', onTracked);
+      window.removeEventListener('argus:answer', onAnswer);
+      window.removeEventListener('argus:clear-scan', removeScan);
     },
   };
 }

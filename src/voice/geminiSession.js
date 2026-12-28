@@ -1,12 +1,10 @@
 import * as Cesium from 'cesium';
-import { argusClient, escapeHtml } from '../services/argusClient.js';
-import { positionSpeech, scanPlace, scanSpeech } from './voiceCommands.js';
+import { argusClient } from '../services/argusClient.js';
+import { viewedPlace } from '../overlays/argusScan.js';
+import { positionSpeech, spokenAnswer } from './voiceCommands.js';
 import {
   ARGUS_CORRIDOR_LABELS,
-  ARGUS_OVERHEAD_LABELS,
   ARGUS_OVERPASS_LABELS,
-  clearArgusLabels,
-  overheadLabel,
   showArgusLabels,
 } from '../overlays/argusLabels.js';
 
@@ -273,16 +271,10 @@ export function createGeminiVoiceSession({
             detail: { noradId, name },
           }),
         );
-
-        const searchInput = document.getElementById('argus-search-input');
-        const searchBtn = document.getElementById('argus-search-btn');
-        if (searchInput) {
-          searchInput.value = noradId;
-        }
-        if (searchBtn) {
-          searchBtn.click();
-        }
       }
+
+      // The panel owns the scan: its pins, and which satellites are hidden
+      const removeScan = () => window.dispatchEvent(new CustomEvent('argus:clear-scan'));
 
       // Execute action if determined by Gemini
       let actionCallId = null;
@@ -299,234 +291,16 @@ export function createGeminiVoiceSession({
 
         let actionResult = null;
         try {
-          if (data.action === 'argus_scan') {
-            // 1. Strategic location key & display name
-            const { key: locKey, query: locQuery } = scanPlace(data.args.location);
-
-            // 2. Ensure satellites layer is active and visible
-            try {
-              const mgr = getDataManager();
-              if (mgr?.setEnabled) {
-                await mgr.setEnabled('satellites', true, { origin: 'voice' });
-              } else {
-                await executeAction('set_layer_visibility', { layerId: 'satellites', visible: true, enabled: true });
-              }
-            } catch (layerErr) {
-              console.warn('[GeminiVoice] Failed to enable satellites layer:', layerErr);
-            }
-
-            // 3. Fly the camera to the theater/city at high altitude to frame the airspace
-            try {
-              actionResult = await executeAction('fly_to_location', { query: locQuery, rangeM: 1800000 });
-            } catch (flyErr) {
-              console.warn('[GeminiVoice] Flight navigation warning:', flyErr);
-            }
-
-            // 4. Query ARGUS for live overhead satellites passing over this location
-            let scanRes = null;
-            try {
-              scanRes = await argusClient.discoverStrategicLocation(locKey);
-            } catch (scanErr) {
-              console.warn('[GeminiVoice] ARGUS discovery failed:', scanErr);
-            }
-
-            // A place ARGUS does not know can still be scanned where the map search found it.
-            // ARGUS names its method in every answer, and the location once it knows the place.
-            const flyLat = actionResult?.latitude;
-            const flyLon = actionResult?.longitude;
-            const hasFlyPoint = Number.isFinite(flyLat) && Number.isFinite(flyLon);
-            if (scanRes?.success === false && scanRes.method && !scanRes.location && hasFlyPoint) {
-              scanRes = await argusClient.discoverOverhead(flyLat, flyLon);
-            }
-            const scanFailed = !scanRes || scanRes.success === false;
-
-            // 5. Expand & update the ARGUS Panel UI in the right rail
-            const poiSelect = document.getElementById('argus-poi-select');
-            const poiResults = document.getElementById('argus-poi-results');
-            const argusPanel = document.getElementById('argus-panel');
-            if (argusPanel && argusPanel.classList.contains('collapsed')) {
-              argusPanel.querySelector('[data-collapse-target="argus-panel"]')?.click();
-            }
-            if (poiSelect) {
-              poiSelect.value = locKey;
-            }
-
-            const satsFound = scanRes?.satellites || [];
-            const noradList = satsFound.map((s) => s.norad_id);
-
-            // Isolate airspace so only scanned satellites are shown on globe
-            const mgr = getDataManager();
-            const satLayer =
-              mgr?.layers?.get?.('satellites')?.module ||
-              mgr?.getLayer?.('satellites')?.module ||
-              mgr?.getLayer?.('satellites');
-            if (noradList.length > 0) {
-              if (satLayer?.setAirspaceIsolation) {
-                satLayer.setAirspaceIsolation(noradList);
-              } else if (mgr?.setLayerParams) {
-                mgr.setLayerParams('satellites', { isolatedNorads: noradList });
-              }
-            }
-
-            if (poiResults && satsFound.length === 0) {
-              poiResults.style.display = 'block';
-              poiResults.textContent = scanFailed
-                ? `Scan failed: ${scanRes?.error || 'ARGUS did not answer.'}`
-                : 'No satellites detected in overhead corridor.';
-            }
-
-            if (poiResults && satsFound.length > 0) {
-              let isAirspaceIsolated = true;
-              const isolationBarHtml = `
-                <div id="argus-voice-isolation-control" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin-bottom: 6px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 4px;">
-                  <span id="argus-voice-isolation-status" style="color: #38bdf8; font-weight: 700; font-size: 9px; letter-spacing: 0.5px; display: flex; align-items: center; gap: 4px;">
-                    <span style="display: inline-block; width: 6px; height: 6px; background: #38bdf8; border-radius: 50%; box-shadow: 0 0 6px #38bdf8;"></span>
-                    AIRSPACE ISOLATED (${noradList.length} SATS)
-                  </span>
-                  <button type="button" id="argus-voice-isolation-toggle-btn" style="background: rgba(15, 23, 42, 0.85); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 1px 6px; cursor: pointer; font-weight: 600;">
-                    SHOW ALL
-                  </button>
-                </div>
-              `;
-
-              const itemsHtml = satsFound.slice(0, 8).map((sat) => `
-                <div class="argus-poi-item" data-norad="${escapeHtml(sat.norad_id)}" style="display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin: 3px 0; background: rgba(15, 23, 42, 0.7); border-radius: 4px; border: 1px solid rgba(100, 200, 255, 0.15); pointer-events: auto;">
-                  <span style="color: #67e8f9; font-weight: 600;">${escapeHtml(sat.name || `NORAD ${sat.norad_id}`)}</span>
-                  <button type="button" class="argus-poi-track-btn" data-norad="${escapeHtml(sat.norad_id)}" style="background: rgba(56, 189, 248, 0.25); border: 1px solid #38bdf8; color: #38bdf8; border-radius: 3px; font-size: 9px; padding: 2px 8px; cursor: pointer; font-weight: 600; pointer-events: auto;">TRACK</button>
-                </div>
-              `).join('');
-
-              poiResults.style.display = 'block';
-              poiResults.innerHTML = isolationBarHtml + itemsHtml;
-
-              const voiceToggleBtn = poiResults.querySelector('#argus-voice-isolation-toggle-btn');
-              const voiceStatus = poiResults.querySelector('#argus-voice-isolation-status');
-              if (voiceToggleBtn && voiceStatus) {
-                voiceToggleBtn.addEventListener('click', (e) => {
-                  e.stopPropagation();
-                  isAirspaceIsolated = !isAirspaceIsolated;
-                  if (isAirspaceIsolated) {
-                    if (satLayer?.setAirspaceIsolation) satLayer.setAirspaceIsolation(noradList);
-                    else if (mgr?.setLayerParams) mgr.setLayerParams('satellites', { isolatedNorads: noradList });
-                    voiceStatus.innerHTML = `
-                      <span style="display: inline-block; width: 6px; height: 6px; background: #38bdf8; border-radius: 50%; box-shadow: 0 0 6px #38bdf8;"></span>
-                      AIRSPACE ISOLATED (${noradList.length} SATS)
-                    `;
-                    voiceStatus.style.color = '#38bdf8';
-                    voiceToggleBtn.textContent = 'SHOW ALL';
-                    voiceToggleBtn.style.color = '#38bdf8';
-                  } else {
-                    if (satLayer?.setAirspaceIsolation) satLayer.setAirspaceIsolation(null);
-                    else if (mgr?.setLayerParams) mgr.setLayerParams('satellites', { isolatedNorads: null });
-                    voiceStatus.innerHTML = `
-                      <span style="display: inline-block; width: 6px; height: 6px; background: #a78bfa; border-radius: 50%; box-shadow: 0 0 6px #a78bfa;"></span>
-                      GLOBAL SKY (ALL SATS)
-                    `;
-                    voiceStatus.style.color = '#a78bfa';
-                    voiceToggleBtn.textContent = 'ISOLATE';
-                    voiceToggleBtn.style.color = '#a78bfa';
-                  }
-                });
-              }
-
-              poiResults.querySelectorAll('.argus-poi-track-btn').forEach((btn) => {
-                btn.addEventListener('click', (e) => {
-                  e.stopPropagation();
-                  const nid = Number(btn.dataset.norad);
-                  trackAndDisplaySat(nid);
-                });
-              });
-            }
-
-            // 6. Visually flag overhead satellites & draw radar perimeter on the 3D globe
-            const cesViewer = getViewer();
-            const primeSat = satsFound[0] || (scanRes?.norad_ids?.[0] ? { norad_id: scanRes.norad_ids[0] } : null);
-
-            if (cesViewer?.entities && Cesium?.Cartesian3) {
-              // Remove old argus overhead radar entities
-              const toRemove = [];
-              cesViewer.entities.values.forEach((ent) => {
-                if (ent._argusRadarEntity) toRemove.push(ent);
-              });
-              toRemove.forEach((ent) => cesViewer.entities.remove(ent));
-              clearArgusLabels(ARGUS_OVERHEAD_LABELS);
-
-              const centerLat = scanRes?.location?.latitude ?? flyLat;
-              const centerLon = scanRes?.location?.longitude ?? flyLon;
-              const hasCenter = Number.isFinite(centerLat) && Number.isFinite(centerLon);
-
-              // Add glowing radar scanning perimeter on the ground
-              if (hasCenter && !scanFailed) cesViewer.entities.add({
-                name: `ARGUS Airspace: ${locQuery}`,
-                position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat, 0),
-                ellipse: {
-                  semiMajorAxis: 250000.0,
-                  semiMinorAxis: 250000.0,
-                  material: Cesium.Color.fromCssColorString('rgba(56, 189, 248, 0.15)'),
-                  outline: true,
-                  outlineColor: Cesium.Color.fromCssColorString('rgba(56, 189, 248, 0.85)'),
-                  outlineWidth: 2,
-                },
-                _argusRadarEntity: true,
-              });
-
-              // Add visual flags/pins in space for top overhead satellites (up to 25)
-              const topSats = satsFound.slice(0, 25);
-              const satLabels = [];
-              for (const sat of topSats) {
-                if (hasCenter && [sat.latitude, sat.longitude, sat.altitude_km].every(Number.isFinite)) {
-                  const satAltM = sat.altitude_km * 1000;
-                  const satPos = Cesium.Cartesian3.fromDegrees(sat.longitude, sat.latitude, satAltM);
-                  const isPrime = primeSat && sat.norad_id === primeSat.norad_id;
-                  satLabels.push(overheadLabel(sat, satPos, isPrime));
-                  cesViewer.entities.add({
-                    name: `Overhead: ${sat.name || sat.norad_id}`,
-                    position: satPos,
-                    point: {
-                      pixelSize: isPrime ? 12 : 9,
-                      color: isPrime
-                        ? Cesium.Color.fromCssColorString('#facc15')
-                        : Cesium.Color.fromCssColorString('#38bdf8'),
-                      outlineColor: Cesium.Color.WHITE,
-                      outlineWidth: 2,
-                      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    polyline: {
-                      positions: [
-                        Cesium.Cartesian3.fromDegrees(centerLon, centerLat, 0),
-                        satPos,
-                      ],
-                      width: isPrime ? 2.5 : 1.5,
-                      material: new Cesium.PolylineDashMaterialProperty({
-                        color: isPrime
-                          ? Cesium.Color.fromCssColorString('rgba(250, 204, 21, 0.75)')
-                          : Cesium.Color.fromCssColorString('rgba(56, 189, 248, 0.45)'),
-                        dashLength: 16.0,
-                      }),
-                    },
-                    _argusRadarEntity: true,
-                  });
-                }
-              }
-              showArgusLabels(ARGUS_OVERHEAD_LABELS, satLabels);
-            }
-
-            // 7. Track the prime / top overhead satellite on the 3D globe!
-            if (primeSat && primeSat.norad_id) {
-              const primeNorad = primeSat.norad_id;
-              trackAndDisplaySat(primeNorad, primeSat.name);
-
-              const primeName = primeSat.name || `NORAD ${primeNorad}`;
-              const primeAlt = Number.isFinite(primeSat.altitude_km)
-                ? ` at ${Math.round(primeSat.altitude_km)} kilometers`
-                : '';
-              data.speech = scanSpeech(locQuery, scanRes);
-              data.speech += ` Locking tracking on ${primeName}${primeAlt}.`;
-            } else if (scanFailed) {
-              failure = `the scan of ${locQuery} failed. ${scanRes?.error || 'ARGUS did not answer.'}`;
-            } else {
-              data.speech = scanSpeech(locQuery, scanRes);
-            }
+          if (data.action === 'ask_argus') {
+            // The ARGUS panel shows the answer, on the globe too. Here it is only spoken.
+            const { question } = data.args;
+            const answer = await argusClient.askQuestion(question, [], viewedPlace(getViewer()));
+            window.dispatchEvent(
+              new CustomEvent('argus:answer', { detail: { question, answer } }),
+            );
+            actionResult = { ok: true, summary: answer.origin };
+            if (answer.kind === 'error') failure = spokenAnswer(answer.text);
+            else data.speech = spokenAnswer(answer.text);
           } else if (data.action === 'set_satellite_catalog' || data.action === 'show_constellation') {
             const targetCatalog = data.args?.catalog || 'dense';
 
@@ -547,37 +321,8 @@ export function createGeminiVoiceSession({
               mgr?.getLayer?.('satellites')?.module ||
               mgr?.getLayer?.('satellites');
 
-            // 2. Clear airspace isolation so full global constellation is rendered
-            if (satLayer?.setAirspaceIsolation) {
-              satLayer.setAirspaceIsolation(null);
-            }
-            if (mgr?.setLayerParams) {
-              mgr.setLayerParams('satellites', { isolatedNorads: null });
-            }
-
-            // Remove any previous airspace radar entities from Cesium scene
-            const cesViewer = getViewer();
-            if (cesViewer?.entities) {
-              const toRemove = [];
-              cesViewer.entities.values.forEach((ent) => {
-                if (ent._argusRadarEntity) toRemove.push(ent);
-              });
-              toRemove.forEach((ent) => cesViewer.entities.remove(ent));
-              clearArgusLabels(ARGUS_OVERHEAD_LABELS);
-            }
-
-            // Update UI isolation status indicator if present
-            const voiceStatus = document.getElementById('argus-voice-isolation-status');
-            const voiceToggleBtn = document.getElementById('argus-voice-isolation-toggle-btn');
-            if (voiceStatus && voiceToggleBtn) {
-              voiceStatus.innerHTML = `
-                <span style="display: inline-block; width: 6px; height: 6px; background: #a78bfa; border-radius: 50%; box-shadow: 0 0 6px #a78bfa;"></span>
-                GLOBAL SKY (ALL SATS)
-              `;
-              voiceStatus.style.color = '#a78bfa';
-              voiceToggleBtn.textContent = 'ISOLATE';
-              voiceToggleBtn.style.color = '#a78bfa';
-            }
+            // 2. Show all satellites again
+            removeScan();
 
             // 3. Switch satellite catalog to dense (loads Starlink shell points)
             if (mgr?.setLayerParams) {
@@ -632,13 +377,9 @@ export function createGeminiVoiceSession({
               mgr?.getLayer?.('satellites')?.module ||
               mgr?.getLayer?.('satellites');
 
-            // Clear airspace isolation so the satellite is not hidden by a prior city scan
-            if (noradId && satLayer?.setAirspaceIsolation) {
-              satLayer.setAirspaceIsolation(null);
-            }
-
             // Lock camera and track on 3D globe & trigger ARGUS panel
             if (noradId) {
+              removeScan(); // It could hide the satellite
               trackAndDisplaySat(noradId, data.args?.name || '');
             }
 
@@ -718,14 +459,7 @@ export function createGeminiVoiceSession({
             // Sync with UI toggle switches in DOM
             syncLayerSwitchUI(targetId, isEnabled);
 
-            // If enabling satellites layer, clear airspace isolation
-            if (targetId === 'satellites' && isEnabled) {
-              const satLayer =
-                mgr?.layers?.get?.('satellites')?.module ||
-                mgr?.getLayer?.('satellites')?.module ||
-                mgr?.getLayer?.('satellites');
-              if (satLayer?.setAirspaceIsolation) satLayer.setAirspaceIsolation(null);
-            }
+            if (targetId === 'satellites' && isEnabled) removeScan();
 
             // If enabling fires layer, fly camera to global view
             if (targetId === 'local-firms' && isEnabled && cesViewer?.camera && Cesium?.Cartesian3) {
@@ -1107,7 +841,7 @@ export function createGeminiVoiceSession({
               displayLines.push(`MAX ELEVATION: ${maxEl}° [${elClass} PASS, AZ ${Math.round(p.tca_azimuth_deg)}°]`);
               displayLines.push(`WINDOW: ${durM}m ${durS}s (LOS ${losTime})`);
               if (passes.length > 1) {
-                displayLines.push(`HORIZON: ${passes.length} passes in next 48h (ORION Propagator)`);
+                displayLines.push(`HORIZON: ${passes.length} passes in next 48h (SGP4)`);
               }
             } else {
               displayLines.push(`TARGET: ${satName.toUpperCase()} (NORAD ${noradId})`);

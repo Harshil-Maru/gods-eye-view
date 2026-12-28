@@ -6,44 +6,63 @@ import { createArgusPanel } from './argusPanel.js';
 /** Just enough of a DOM: every selector gets one element of its own. */
 function fakeContainer() {
   const elements = new Map();
-  const api = {
+  const listeners = {};
+  return {
     innerHTML: '',
+    listeners,
+    addEventListener(type, listener) {
+      listeners[type] = listener;
+    },
     querySelector(selector) {
       if (!elements.has(selector)) {
         elements.set(selector, {
           textContent: '',
+          innerHTML: '',
           value: '',
+          hidden: false,
           style: {},
+          dataset: {},
           listeners: {},
           addEventListener(type, listener) {
             this.listeners[type] = listener;
           },
-          querySelectorAll: () => [],
-          querySelector: (inner) => api.querySelector(`${selector} ${inner}`),
+          querySelector: () => null, // Only the history looks for its curves
         });
       }
       return elements.get(selector);
     },
-    querySelectorAll: () => [],
   };
-  return api;
 }
 
-async function panelFor(t, summary) {
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** A panel in a window of its own. Returns a function that finds its elements. */
+async function open(t, options) {
   const { window } = globalThis;
   globalThis.window = new EventTarget();
-  t.mock.method(argusClient, 'loadSummary', async () =>
-    summary ? { summary } : { error: 'No satellite has this number.' },
-  );
   t.mock.method(argusClient, 'getSpaceWeather', async () => null);
+  if (!argusClient.getStatus.mock)
+    t.mock.method(argusClient, 'getStatus', async () => ({ error: 'off' }));
   const container = fakeContainer();
-  const panel = createArgusPanel({ container });
+  const panel = createArgusPanel({ container, ...options });
   t.after(() => {
     panel.destroy();
     globalThis.window = window;
   });
-  await new Promise((resolve) => setImmediate(resolve));
-  return (id) => container.querySelector(id);
+  await settle();
+  return Object.assign((id) => container.querySelector(id), {
+    container,
+    panel,
+    click: (button) =>
+      container.listeners.click({ target: { closest: () => button } }),
+  });
+}
+
+function panelFor(t, summary, options) {
+  t.mock.method(argusClient, 'loadSummary', async () =>
+    summary ? { summary } : { error: 'No satellite has this number.' },
+  );
+  return open(t, options);
 }
 
 async function tagFor(t, summary) {
@@ -144,12 +163,8 @@ test('the group says so when there is no result', async (t) => {
   );
 });
 
-test('the preset buttons open satellites that are in orbit', () => {
-  const container = fakeContainer();
-  const { window } = globalThis;
-  globalThis.window = new EventTarget();
-  createArgusPanel({ container }).destroy();
-  globalThis.window = window;
+test('the preset buttons open satellites that are in orbit', async (t) => {
+  const { container } = await panelFor(t, null);
   const presets = [
     ...container.innerHTML.matchAll(/data-norad="(\d+)"[^>]*>([^<]+)</g),
   ];
@@ -166,32 +181,6 @@ test('the preset buttons open satellites that are in orbit', () => {
   );
 });
 
-async function scanMessage(t, answer) {
-  const element = await panelFor(t, { norad_id: 25544 });
-  t.mock.method(argusClient, 'discoverStrategicLocation', async () => answer);
-  await element('#argus-scan-btn').listeners.click();
-  assert.equal(element('#argus-scan-btn').disabled, false);
-  return element('#argus-poi-results div').textContent;
-}
-
-test('a failed scan says why and does not look like an empty sky', async (t) => {
-  assert.equal(
-    await scanMessage(t, {
-      success: false,
-      error: 'N2YO timed out',
-      satellites: [],
-    }),
-    'Scan failed: N2YO timed out',
-  );
-});
-
-test('an empty sky is shown as one', async (t) => {
-  assert.equal(
-    await scanMessage(t, { success: true, satellites: [], norad_ids: [] }),
-    'No satellites detected in overhead corridor.',
-  );
-});
-
 test('a missing report shows the reason', async (t) => {
   const element = await panelFor(t, { norad_id: 25544 });
   t.mock.method(argusClient, 'getReport', async () => ({
@@ -205,10 +194,7 @@ test('a missing report shows the reason', async (t) => {
 });
 
 test('a slow answer does not replace the satellite chosen after it', async (t) => {
-  const { window } = globalThis;
-  globalThis.window = new EventTarget();
   const answers = new Map();
-  t.mock.method(argusClient, 'getSpaceWeather', async () => null);
   t.mock.method(
     argusClient,
     'loadSummary',
@@ -219,16 +205,9 @@ test('a slow answer does not replace the satellite chosen after it', async (t) =
     'getReport',
     () => new Promise((resolve) => answers.set('report', resolve)),
   );
-  const container = fakeContainer();
-  const panel = createArgusPanel({ container });
-  t.after(() => {
-    panel.destroy();
-    globalThis.window = window;
-  });
-  const element = (id) => container.querySelector(id);
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const element = await open(t);
 
-  panel.loadSatellite(48274);
+  element.panel.loadSatellite(48274);
   answers.get(48274)({ summary: { norad_id: 48274, name: 'CSS' } });
   await settle();
   answers.get(25544)({ summary: { norad_id: 25544, name: 'ISS' } });
@@ -236,18 +215,21 @@ test('a slow answer does not replace the satellite chosen after it', async (t) =
   assert.equal(element('#argus-sat-name').textContent, 'CSS');
 
   element('#argus-generate-report-btn').listeners.click();
-  panel.updateTarget({ norad_id: 44804, name: 'CARTOSAT-3' });
+  element.panel.updateTarget({ norad_id: 44804, name: 'CARTOSAT-3' });
   answers.get('report')({ report: 'About the CSS' });
   await settle();
-  assert.notEqual(element('#argus-report-body').textContent, 'About the CSS');
+  assert.equal(element('#argus-report-body').innerHTML, '');
+  assert.equal(element('#argus-report-body').hidden, true);
 });
 
 test('an unknown satellite shows why there is no data', async (t) => {
   const element = await panelFor(t, null);
   assert.equal(
-    element('#argus-anomaly-explanation').textContent,
+    element('#argus-sat-error').textContent,
     'No satellite has this number.',
   );
+  assert.equal(element('#argus-sat-error').hidden, false);
+  assert.equal(element('#argus-facts').innerHTML, '');
 });
 
 test('a satellite that re-entered is not shown as one in orbit', async (t) => {
@@ -270,7 +252,6 @@ test('the position is refreshed, and removed when ARGUS stops answering', async 
   t.mock.timers.enable({ apis: ['setInterval'] });
   const iss = { norad_id: 25544, altitude_km: 420, velocity_km_s: 7.66 };
   const element = await panelFor(t, iss);
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
   assert.equal(element('#argus-sat-alt').textContent, '420 km');
 
   element('#argus-report-body').textContent = 'The report';
@@ -288,26 +269,18 @@ test('the position is refreshed, and removed when ARGUS stops answering', async 
   t.mock.timers.tick(15_000);
   await settle();
   assert.equal(element('#argus-sat-alt').textContent, 'N/A');
-});
-
-test('a manipulated satellite name does not become part of the page', async (t) => {
-  const element = await panelFor(t, { norad_id: 25544 });
-  t.mock.method(argusClient, 'discoverStrategicLocation', async () => ({
-    success: true,
-    norad_ids: [1],
-    satellites: [{ norad_id: 1, name: '<img src=x onerror=alert(1)>' }],
-  }));
-  await element('#argus-scan-btn').listeners.click();
-  const html = element('#argus-poi-results').innerHTML;
-  assert.match(html, /&#60;img src=x/);
-  assert.ok(!html.includes('<img'));
+  assert.equal(
+    element('#argus-position-warning').textContent,
+    'No new position: down',
+  );
 });
 
 test('the panel shows how many orbit changes were found and the last one', async (t) => {
   const element = await panelFor(t, {
     norad_id: 41335,
     orbit_changes: 5,
-    orbit_changes_explanation: '5 sudden changes. In the last one it was raised by 8 m.',
+    orbit_changes_explanation:
+      '5 sudden changes. In the last one it was raised by 8 m.',
   });
   assert.equal(element('#argus-changes-status').textContent, '5 FOUND');
   assert.equal(
@@ -334,29 +307,345 @@ test('too few stored orbits are not shown as no change', async (t) => {
   );
 });
 
-test('the panel shows the mission of a source as it is', async (t) => {
-  const element = await panelFor(t, {
-    norad_id: 41866,
-    mission: 'Civil Weather',
-    mission_estimate: null,
-  });
-  assert.equal(element('#argus-sat-mission').textContent, 'Civil Weather');
-  assert.equal(element('#argus-mission-explanation').textContent, '');
+/** What ARGUS answers to each question, one after the other. */
+function mockAnswers(t, ...answers) {
+  return t.mock.method(argusClient, 'askQuestion', async () => ({
+    text: '',
+    satellites: [],
+    ...answers.shift(),
+  }));
+}
+
+/** A globe that remembers what it was told. */
+function fakeGlobe() {
+  const globe = { isolated: [], tracked: [], flights: [], enabled: 0 };
+  const module = { setAirspaceIsolation: (ids) => globe.isolated.push(ids) };
+  globe.options = {
+    dataManager: {
+      layers: new Map([['satellites', { module }]]),
+      isEnabled: () => globe.enabled > 0,
+      setEnabled: async () => {
+        globe.enabled += 1;
+      },
+    },
+    onTrackSatellite: async (id) => {
+      globe.tracked.push(id);
+      return id !== 404;
+    },
+    onFlyToLocation: (...place) => globe.flights.push(place),
+  };
+  return globe;
+}
+
+const ISS = { norad_id: 25544, name: 'ISS' };
+const SCAN = {
+  kind: 'scan',
+  text: '**2 objects** at most 800 km from New Delhi.',
+  origin: 'Calculated with SGP4.',
+  place: { name: 'New Delhi', latitude: 28.6, longitude: 77.2, radius_km: 800 },
+  satellites: [
+    { norad_id: 7, name: 'A', altitude_km: 500.4, distance_km: 34.2 },
+    { norad_id: 8, name: '<img src=x onerror=alert(1)>', is_threat: true },
+  ],
+};
+
+test('every kind of question goes to ARGUS from one box', async (t) => {
+  const element = await panelFor(t, ISS);
+  const asked = mockAnswers(
+    t,
+    { kind: 'text', text: '**117** <b>satellites</b>', origin: 'Gemini' },
+    { kind: 'error', text: 'Too slow' },
+    { kind: 'text', text: 'Yes' },
+  );
+  const input = element('#argus-search-input');
+  const type = async (text) => {
+    input.value = text;
+    await element('#argus-search-btn').listeners.click();
+  };
+  await type('  How many satellites does India have? ');
+  assert.equal(input.value, '');
+  const { innerHTML: html } = element('#argus-answer');
+  assert.match(html, /How many satellites does India have\?/);
+  assert.match(html, /<strong>117<\/strong> &#60;b&#62;satellites/);
+  assert.match(html, /Gemini/);
+
+  await type('');
+  await type('and China?');
+  assert.match(
+    element('#argus-answer').innerHTML,
+    /argus-conflict">.*Too slow/,
+  );
+  await type('more?');
+  assert.deepEqual(
+    asked.mock.calls.map(({ arguments: [question, history] }) => [
+      question,
+      history.map(({ content }) => content),
+    ]),
+    [
+      ['How many satellites does India have?', []],
+      // An error is not part of the conversation
+      ...['and China?', 'more?'].map((question) => [
+        question,
+        ['How many satellites does India have?', '**117** <b>satellites</b>'],
+      ]),
+    ],
+  );
 });
 
-test('an estimated mission is marked as an estimate', async (t) => {
-  const element = await panelFor(t, {
-    norad_id: 101268,
-    mission: null,
-    mission_estimate: 'Communication',
-    mission_estimate_explanation: 'No source gives its mission.',
-  });
-  assert.equal(
-    element('#argus-sat-mission').textContent,
-    'Communication (estimate)',
+test('a slow answer does not replace the answer to a newer question', async (t) => {
+  const element = await panelFor(t, ISS);
+  const answers = [];
+  t.mock.method(
+    argusClient,
+    'askQuestion',
+    () => new Promise((resolve) => answers.push(resolve)),
   );
+  element.panel.ask('slow');
+  assert.match(element('#argus-answer').innerHTML, /minute or two/);
+  element.panel.ask('fast');
+  answers[1]({ kind: 'text', text: 'FAST', satellites: [] });
+  await settle();
+  answers[0]({ kind: 'text', text: 'SLOW', satellites: [] });
+  await settle();
+  assert.match(element('#argus-answer').innerHTML, /FAST/);
+});
+
+test('a scan is shown on the globe and in a list', async (t) => {
+  const globe = fakeGlobe();
+  const element = await panelFor(t, ISS, globe.options);
+  const asked = mockAnswers(t, SCAN);
+  const loaded = argusClient.loadSummary.mock;
+  element('#argus-poi-select').value = 'Delhi';
+  await element('#argus-scan-btn').listeners.click();
+  await settle();
+
+  assert.equal(asked.mock.calls[0].arguments[0], 'Satellites over Delhi');
+  assert.equal(globe.enabled, 1);
+  assert.deepEqual(globe.isolated, [[7, 8]]);
+  // High enough for a ring of 800 km. The camera does not follow the satellite away
+  assert.deepEqual(globe.flights, [[28.6, 77.2, 4_000_000]]);
+  assert.deepEqual(globe.tracked, []);
+  assert.equal(loaded.calls.at(-1).arguments[0], 7);
+
+  const { innerHTML: html } = element('#argus-answer');
+  assert.match(html, /500 km high · 34 km away/);
+  assert.match(html, /argus-threat" data-norad="8"/);
+  assert.match(html, /&#60;img src=x/);
+  assert.ok(!html.includes('<img'));
+
+  const controls = element('#argus-scan-controls');
+  assert.equal(controls.hidden, false);
+  const toggle = element('#argus-isolation');
+  assert.equal(toggle.textContent, 'SHOW ALL SATELLITES');
+  toggle.listeners.click();
+  assert.equal(toggle.textContent, 'SHOW ONLY THE 2 FOUND');
+  element('#argus-clear-scan').listeners.click();
+  assert.deepEqual(globe.isolated, [[7, 8], null, null]);
+  assert.equal(controls.hidden, true);
+});
+
+test('a satellite is not hidden by a scan of another place', async (t) => {
+  const globe = fakeGlobe();
+  const element = await panelFor(t, ISS, globe.options);
+  mockAnswers(t, SCAN, SCAN, { kind: 'satellite', norad_id: 25544 });
+  await element.panel.ask('scan');
+  element.click({ dataset: { norad: '8' } });
+  assert.deepEqual(globe.isolated.at(-1), [7, 8]); // It is one of those shown
+  element.click({ dataset: { norad: '25544' } });
+  assert.equal(globe.isolated.at(-1), null);
+
+  await element.panel.ask('scan');
+  await element.panel.ask('ISS');
+  assert.equal(globe.isolated.at(-1), null);
+  assert.equal(element('#argus-scan-controls').hidden, true);
+  assert.deepEqual(globe.tracked, [8, 25544, 25544]);
+});
+
+test('an empty sky hides nothing on the globe', async (t) => {
+  const globe = fakeGlobe();
+  const element = await panelFor(t, ISS, globe.options);
+  const empty = { ...SCAN, text: '**0 objects**', satellites: [] };
+  mockAnswers(t, empty, empty, { kind: 'satellite', norad_id: 25544 });
+  await element.panel.ask('scan');
+  assert.deepEqual(globe.isolated, [null]);
+  assert.match(element('#argus-answer').innerHTML, /0 objects/);
+
+  // Its ring can be removed, by hand and by the next satellite
+  const controls = element('#argus-scan-controls');
+  assert.equal(controls.hidden, false);
+  assert.equal(element('#argus-isolation').hidden, true);
+  element('#argus-clear-scan').listeners.click();
+  assert.equal(controls.hidden, true);
+  await element.panel.ask('scan');
+  assert.equal(controls.hidden, false);
+  await element.panel.ask('ISS');
+  assert.equal(controls.hidden, true);
+});
+
+test('a long conversation is cut to what the API takes', async (t) => {
+  const element = await panelFor(t, ISS);
+  const long = { kind: 'report', text: 'x'.repeat(30_000) };
+  const asked = mockAnswers(t, ...Array.from({ length: 12 }, () => long));
+  for (let i = 0; i < 12; i++) await element.panel.ask(`Question ${i}`);
+  const [, history] = asked.mock.calls.at(-1).arguments;
+  assert.equal(history.length, 20);
+  assert.equal(history[0].content, 'Question 1');
+  assert.equal(history[1].content.length, 20_000);
+});
+
+test('each kind of answer does what it should on the globe', async (t) => {
+  const globe = fakeGlobe();
+  const element = await panelFor(t, ISS, globe.options);
+  const place = { name: 'Tokyo', latitude: 35, longitude: 139 };
+  mockAnswers(
+    t,
+    { kind: 'passes', norad_id: 25544, place },
+    { kind: 'choice', satellites: [{ norad_id: 5, name: 'V' }] },
+    { kind: 'error', norad_id: 6, text: 'No orbit' },
+    { kind: 'report', satellites: [] },
+    { kind: 'place', place },
+  );
+  await element.panel.ask('passes');
+  assert.equal(argusClient.loadSummary.mock.calls.at(-1).arguments[0], 25544);
+  await element.panel.ask('choice');
+  assert.match(element('#argus-answer').innerHTML, /data-norad="5"/);
+  await element.panel.ask('error');
+  await element.panel.ask('report');
+  assert.deepEqual([globe.tracked, globe.flights], [[], []]);
+  await element.panel.ask('place');
+  assert.deepEqual(globe.flights, [[35, 139]]);
+});
+
+test('an answer to the voice control appears in the panel', async (t) => {
+  const element = await panelFor(t, ISS);
+  const late = [];
+  t.mock.method(
+    argusClient,
+    'askQuestion',
+    () => new Promise((resolve) => late.push(resolve)),
+  );
+  element.panel.ask('typed');
+  window.dispatchEvent(
+    new CustomEvent('argus:answer', {
+      detail: {
+        question: 'said',
+        answer: { kind: 'text', text: 'SPOKEN', satellites: [] },
+      },
+    }),
+  );
+  late[0]({ kind: 'text', text: 'TYPED', satellites: [] });
+  await settle();
+  assert.match(element('#argus-answer').innerHTML, /said[^]*SPOKEN/);
+});
+
+test('the panel says so when the globe does not have the satellite', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const globe = fakeGlobe();
+  const element = await panelFor(t, { norad_id: 404 }, globe.options);
+  const button = element('#argus-track-target-btn');
+  await button.listeners.click();
+  assert.equal(button.textContent, 'NOT AMONG THE SATELLITES ON THE GLOBE');
+  element.panel.updateTarget(ISS);
+  await button.listeners.click();
+  assert.equal(button.textContent, '✓ TRACKING NORAD 25544');
+});
+
+test('the panel shows whether ARGUS is running and what it has stored', async (t) => {
+  t.mock.method(argusClient, 'getStatus', async () => ({
+    status: { satellites: 17276, orbits: 84698, newest_orbit: null },
+  }));
+  const element = await panelFor(t, ISS);
+  assert.equal(element('#argus-status').textContent, 'ARGUS ONLINE');
+  assert.match(
+    element('#argus-numbers').textContent,
+    /17,276 satellites and 84,698 orbits/,
+  );
+});
+
+test('the panel says why ARGUS is offline', async (t) => {
+  t.mock.method(argusClient, 'getStatus', async () => ({
+    error: 'ARGUS is not running.',
+  }));
+  const element = await panelFor(t, ISS);
+  assert.equal(element('#argus-status').textContent, 'ARGUS OFFLINE');
+  assert.equal(element('#argus-status').dataset.state, 'offline');
+  assert.equal(element('#argus-numbers').textContent, 'ARGUS is not running.');
+});
+
+test('every value shows its source, age and confidence', async (t) => {
+  const time = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  const orbit = { source: 'CelesTrak', calculated: true, time, confidence: 1 };
+  const element = await panelFor(t, {
+    ...ISS,
+    operator: 'NASA',
+    altitude_km: 420,
+    velocity_km_s: 7.66,
+    latitude: -10.126,
+    longitude: 20.5,
+    apogee_km: 421,
+    sources: ['CelesTrak', 'ESA DISCOS'],
+    sources_failed: ['N2YO'],
+    confidence_score: 0.9,
+    origins: {
+      name: { source: 'Space-Track', time, confidence: 1 },
+      operator: { source: 'ESA DISCOS', time, confidence: 0.9 },
+      altitude_km: orbit,
+    },
+  });
+  const text = (name) => element(`#argus-${name}`).textContent;
+  assert.equal(text('name-origin'), 'Space-Track · 3 h old · confidence 1.0');
   assert.equal(
-    element('#argus-mission-explanation').textContent,
-    'No source gives its mission.',
+    text('orbit-origin'),
+    "Calculated from CelesTrak's orbit · 3 h old · confidence 1.0",
+  );
+  assert.match(
+    element('#argus-facts').innerHTML,
+    /NASA<small>ESA DISCOS · 3 h old · confidence 0\.9/,
+  );
+  assert.equal(text('sat-pos'), '10.13° S, 20.50° E');
+  assert.equal(text('sat-apogee'), '421 km');
+  assert.equal(text('sat-perigee'), 'N/A');
+  assert.equal(text('sources'), 'CelesTrak · ESA DISCOS');
+  assert.equal(
+    text('sources-failed'),
+    'N2YO gave nothing, so values can be missing.',
+  );
+  assert.equal(text('conf-badge'), 'CONFIDENCE 0.9');
+});
+
+test('the stored history is loaded when it is opened', async (t) => {
+  const element = await panelFor(t, ISS);
+  const answers = [];
+  t.mock.method(
+    argusClient,
+    'getHistory',
+    () => new Promise((resolve) => answers.push(resolve)),
+  );
+  const asked = () =>
+    argusClient.getHistory.mock.calls.map((call) => call.arguments[0]);
+  element.panel.updateTarget({ norad_id: 1 });
+  assert.deepEqual(asked(), []);
+
+  const section = element('#argus-history');
+  section.open = true;
+  section.listeners.toggle();
+  element.panel.updateTarget({ norad_id: 2 });
+  assert.deepEqual(asked(), [1, 2]);
+  answers[1]({ error: 'nothing about 2' });
+  await settle();
+  answers[0]({ error: 'nothing about 1' });
+  await settle();
+  assert.equal(element('#argus-history-body').textContent, 'nothing about 2');
+});
+
+test('a report cannot bring its own HTML', async (t) => {
+  const element = await panelFor(t, ISS);
+  t.mock.method(argusClient, 'getReport', async () => ({
+    report: '## Title\n<script>x</script>',
+  }));
+  await element('#argus-generate-report-btn').listeners.click();
+  assert.equal(
+    element('#argus-report-body').innerHTML,
+    '<h4>Title</h4><p>&#60;script&#62;x&#60;/script&#62;</p>',
   );
 });

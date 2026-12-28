@@ -44,12 +44,12 @@ export function createSatellitesLayer({ services, source }) {
         parts.tracking._trackSatellite(noradId, options);
         return true;
       },
-      trackSatellite: (candidate, options = {}) => {
+      // Like trackById, but resolves to whether the camera really follows the satellite
+      trackSatellite: async (candidate, options = {}) => {
         const noradId = parts.tracking._normalizeTrackedNorad(candidate);
         if (!noradId) return false;
         parts.tracking._cancelPendingTrackingRestore();
-        parts.tracking._trackSatellite(noradId, options);
-        return true;
+        return parts.tracking._trackSatellite(noradId, options);
       },
       stopTracking: (options = {}) => {
         parts.tracking._cancelPendingTrackingRestore();

@@ -452,6 +452,10 @@
       "src/data/labelArbiter.js",
       "src/overlays/worldOverlay.js",
       "src/overlays/argusLabels.js",
+      "src/overlays/argusScan.js",
+      "src/data/cctvFootprint.js",
+      "src/ui/argusText.js",
+      "src/ui/argusHistory.js",
       "src/ui/argusPanel.js"
     ],
     "external": ["cesium"]
@@ -690,6 +694,10 @@
       "src/celestialRing.js",
       "src/overlays/worldOverlay.js",
       "src/overlays/argusLabels.js",
+      "src/overlays/argusScan.js",
+      "src/data/cctvFootprint.js",
+      "src/ui/argusText.js",
+      "src/ui/argusHistory.js",
       "src/ui/argusPanel.js"
     ],
     "external": ["cesium"]
@@ -1423,6 +1431,8 @@
       "src/data/labelArbiter.js",
       "src/overlays/worldOverlay.js",
       "src/overlays/argusLabels.js",
+      "src/overlays/argusScan.js",
+      "src/data/cctvFootprint.js",
       "src/voice/geminiSession.js",
       "src/voice/voiceCommands.js"
     ],
@@ -2227,6 +2237,9 @@
       "src/app/embed.js",
       "src/services/argusClient.js",
       "src/overlays/argusLabels.js",
+      "src/overlays/argusScan.js",
+      "src/ui/argusText.js",
+      "src/ui/argusHistory.js",
       "src/ui/argusPanel.js",
       "src/voice/geminiSession.js",
       "src/voice/voiceCommands.js"

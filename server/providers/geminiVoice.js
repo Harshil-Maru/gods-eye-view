@@ -155,7 +155,9 @@ Supported Actions:
    Args: {"scope": "global"}
 11. "satellite_overpass": Predict when a specific satellite will next pass over a city or location. Used when the user asks "when will [satellite] pass over/reach/arrive at [location]" or "when can I see [satellite] from [location]" or "when does [satellite] reach [city]".
    Args: {"satellite_query": "<satellite name or NORAD ID, e.g. ISS, 25544, Tiangong, Hubble>", "location_query": "<city or location name, e.g. Delhi, London, New York>"}
-12. null: If the user is greeting, asking general intelligence/factual questions, or chatting.
+12. "ask_argus": Answer a question. ARGUS answers with its own data: facts about a satellite, how many satellites a country has, threats, conflicts, space weather, or anything else about space.
+   Args: {}
+13. null: Only for greetings and small talk.
 
 CRITICAL ACTION SELECTION RULES:
 - When the user asks WHEN a satellite will pass over, reach, arrive at, or be visible from a location:
@@ -182,6 +184,8 @@ CRITICAL ACTION SELECTION RULES:
   DO NOT CHOOSE "fly_to_location" when the query mentions satellites over a place.
 - Only choose "fly_to_location" if the user purely wants camera movement to a place without mentioning satellites (e.g. "fly to Paris", "take me to Austin", "go to New York").
 
+- When the user asks a question of fact, YOU MUST ALWAYS CHOOSE "ask_argus". Never answer it yourself in "speech".
+  Examples: "who operates Cartosat 3", "how many satellites does India have", "which Chinese satellites watch Taiwan", "how is the space weather", "what is a geostationary orbit".
 - Never guess. If the command does not say which satellite, place or layer is meant, leave that argument out.
 - Never state positions, altitudes, distances, times, counts or other live values in "speech": the system calculates them. If you do not know an answer, say so.
 
@@ -233,15 +237,6 @@ export function geminiVoiceProxy() {
       }
 
       const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.statusCode = 503;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({
-          error: 'GEMINI_API_KEY is not set in .env',
-          speech: 'Please configure your Gemini API key in the environment file.',
-        }));
-        return;
-      }
 
       try {
         const candidateModels = [
@@ -276,23 +271,16 @@ export function geminiVoiceProxy() {
         let usedModel = 'none';
         let command = null;
         try {
+          if (!apiKey) throw new Error('GEMINI_API_KEY is not set in .env');
           ({ answer: geminiData, model: usedModel } = await firstAnswer(
             candidateModels,
             askGemini,
           ));
         } catch (err) {
           console.warn('[GeminiVoice]', err.message);
-          // A clear command does not need the language model
-          command = commandInText(prompt);
-          if (!command) {
-            res.statusCode = 503;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({
-              error: err.message,
-              speech: 'The language service is busy, so I can only follow clear commands now, for example: scan Delhi, track the ISS, or fly to London.',
-            }));
-            return;
-          }
+          // A clear command does not need the language model, and ARGUS answers many
+          // questions without it
+          command = commandInText(prompt) ?? { action: 'ask_argus' };
         }
 
         const responseText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';

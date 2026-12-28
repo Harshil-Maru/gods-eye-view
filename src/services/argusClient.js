@@ -70,17 +70,69 @@ export function missionText(summary) {
     : 'N/A';
 }
 
+/** A day in words, e.g. "20 Nov 1998". */
+export function dayText(time) {
+  const date = new Date(time);
+  return Number.isNaN(date.getTime())
+    ? String(time)
+    : date.toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+}
+
+/** The place on the ground below a satellite, or N/A. */
+export function positionText({ latitude, longitude }) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return 'N/A';
+  return `${Math.abs(latitude).toFixed(2)}° ${latitude < 0 ? 'S' : 'N'}, ${Math.abs(longitude).toFixed(2)}° ${longitude < 0 ? 'W' : 'E'}`;
+}
+
+/**
+ * The answer to a question about one satellite: whose it is, what it does, where it is.
+ * @param {Object} summary
+ * @returns {string} Markdown
+ */
+export function summaryText(summary) {
+  const { norad_id: id, name, launch_date: launched } = summary;
+  const mission = missionText(summary);
+  const facts = [
+    ['Operator', summary.operator],
+    ['Country', summary.country_name ?? summary.country],
+    ['Mission', mission === 'N/A' ? null : mission],
+    ['Launched', launched && dayText(launched)],
+    ['Status', summary.status],
+  ].map(([label, value]) => `${label}: ${value || 'not known'}.`);
+  const position = positionText(summary);
+  const now =
+    position === 'N/A'
+      ? 'Its position is not known.'
+      : `Now it is ${Math.round(summary.altitude_km)} km above ${position}, at ${summary.velocity_km_s.toFixed(1)} km/s.`;
+  return [
+    `**${name || `NORAD ${id}`}**, NORAD number ${id}.`,
+    ...facts,
+    now,
+  ].join(' ');
+}
+
 /**
  * Ask ARGUS. Every failure becomes an Error whose message can be shown to the user.
  * @param {string} path
  * @param {number} seconds How long to wait
+ * @param {Object} [body] Sent with POST
  * @returns {Promise<Object>}
  */
-async function ask(path, seconds) {
+async function ask(path, seconds, body) {
   let res;
   let data;
   try {
     res = await fetch(`/api/argus/${path}`, {
+      ...(body && {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
       signal: AbortSignal.timeout(seconds * 1000),
     });
     data = JSON.parse(await res.text());
@@ -99,38 +151,60 @@ async function ask(path, seconds) {
   }
   if (!res.ok || !data) {
     const reason = typeof data?.detail === 'string' ? data.detail : data?.error;
-    throw Object.assign(
-      new Error(reason || `ARGUS answered with an error (${res.status}).`),
-      { data },
-    );
+    throw new Error(reason || `ARGUS answered with an error (${res.status}).`);
   }
   return data;
 }
 
-/**
- * Search for satellites. A failed search is told apart from an empty sky:
- * it has `success: false` and the reason in `error`.
- * @param {string} path
- * @returns {Promise<Object>}
- */
-async function discover(path) {
-  try {
-    const data = await ask(path, 90); // The source behind it is often slow
-    return data.success === false
-      ? { ...data, error: data.error || 'ARGUS gave no reason.' }
-      : data;
-  } catch (err) {
-    console.error(`[ARGUS] ${path} failed:`, err);
-    return {
-      satellites: [],
-      ...err.data,
-      success: false,
-      error: err.message,
-    };
-  }
-}
-
 export const argusClient = {
+  /**
+   * Ask a question in words. `kind` says what the answer is (see agent/ask.py).
+   * @param {string} question
+   * @param {Array<{role: string, content: string}>} [history] The messages before it
+   * @param {{latitude: number, longitude: number}|null} [view] What the globe shows
+   * @returns {Promise<Object>} With `kind: 'error'` and the reason in `text` if it failed
+   */
+  async askQuestion(question, history = [], view = null) {
+    try {
+      // ARGUS itself answers after 150 seconds at the latest
+      const answer = await ask('ask', 170, { question, history, ...view });
+      if (answer.kind !== 'satellite') return answer;
+      // So far it is only clear which satellite is meant
+      const { summary, error } = await argusClient.loadSummary(answer.norad_id);
+      return summary
+        ? { ...answer, text: summaryText(summary) }
+        : { ...answer, kind: 'error', text: error };
+    } catch (err) {
+      console.error('[ARGUS] Question failed:', err);
+      return { kind: 'error', text: err.message, satellites: [] };
+    }
+  },
+
+  /**
+   * How much ARGUS has stored. Also shows whether it is running.
+   * @returns {Promise<{status?: Object, error?: string}>}
+   */
+  async getStatus() {
+    try {
+      return { status: await ask('status', 20) };
+    } catch (err) {
+      return { error: err.message };
+    }
+  },
+
+  /**
+   * What ARGUS has stored about a satellite over time: orbits, changed values, analyses.
+   * @param {number|string} noradId
+   * @returns {Promise<{history?: Object, error?: string}>}
+   */
+  async getHistory(noradId) {
+    try {
+      return { history: await ask(`satellite/${noradId}/history`, 60) };
+    } catch (err) {
+      return { error: err.message };
+    }
+  },
+
   /**
    * Fetch consolidated satellite summary (Identity, Physical, Telemetry, Mission, Orbit Check).
    * @param {number|string} noradId
@@ -229,72 +303,6 @@ export const argusClient = {
       return data;
     } catch (err) {
       console.warn('[ARGUS] Space weather fetch failed:', err);
-      return null;
-    }
-  },
-
-  /**
-   * Discover satellites overhead given coordinates.
-   * @param {number} lat
-   * @param {number} lon
-   * @returns {Promise<Object>} With `success: false` and `error` if the search failed
-   */
-  discoverOverhead(lat, lon) {
-    return discover(`discover/above?latitude=${lat}&longitude=${lon}`);
-  },
-
-  /**
-   * Discover satellites over a strategic POI (e.g. ladakh, loc, siachen).
-   * @param {string} locationKey
-   * @returns {Promise<Object>} With `success: false` and `error` if the search failed
-   */
-  discoverStrategicLocation(locationKey) {
-    return discover(`discover/location/${encodeURIComponent(locationKey)}`);
-  },
-
-  /**
-   * Discover adversary threat vectors over a strategic location.
-   * @param {string} locationKey
-   * @returns {Promise<Object>} With `success: false` and `error` if the search failed
-   */
-  discoverThreats(locationKey) {
-    return discover(`discover/threats/${encodeURIComponent(locationKey)}`);
-  },
-
-  /**
-   * List all strategic defense locations cataloged by ARGUS.
-   * @returns {Promise<Object|null>}
-   */
-  async listLocations() {
-    try {
-      const res = await fetch('/api/argus/locations', {
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (err) {
-      console.warn('[ARGUS] Failed to fetch locations:', err);
-      return null;
-    }
-  },
-
-  /**
-   * Execute full multi-stage AI analysis pipeline.
-   * @param {Object} params
-   * @returns {Promise<Object|null>}
-   */
-  async analyze(params) {
-    try {
-      const res = await fetch('/api/argus/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
-        signal: AbortSignal.timeout(60000),
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (err) {
-      console.error('[ARGUS] Full analysis failed:', err);
       return null;
     }
   },

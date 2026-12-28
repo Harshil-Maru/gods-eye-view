@@ -1,0 +1,376 @@
+/* The ARGUS panel (src/ui/argusPanel.js). Its place in the rail is in layers.css. */
+.argus-container {
+  --argus-surface: #0f1626;
+  --argus-line: rgba(100, 200, 255, 0.2);
+  --argus-text: #cbd5e1;
+  --argus-strong: #f1f5f9;
+  --argus-quiet: #94a3b8;
+  --argus-accent: #67e8f9;
+  --argus-warning: #facc15;
+  --argus-curve: #338ced;
+  --argus-change: #e76624;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px;
+  color: var(--argus-text);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.argus-container [hidden] {
+  display: none !important;
+}
+.argus-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border: 1px solid var(--argus-line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--argus-surface) 92%, transparent);
+}
+.argus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.argus-title {
+  margin-top: 4px;
+  color: #38bdf8;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.argus-label,
+.argus-facts dt {
+  color: var(--argus-quiet);
+  font-size: 9px;
+}
+.argus-note,
+.argus-origin,
+.argus-facts small,
+.argus-item small,
+#argus-sat-ids {
+  color: var(--argus-quiet);
+  font-size: 10px;
+}
+.argus-conflict,
+.argus-facts small.argus-conflict {
+  color: var(--argus-warning);
+  font-size: 10px;
+}
+
+/* Status */
+#argus-status {
+  color: var(--argus-quiet);
+}
+#argus-status::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+  content: '';
+}
+#argus-status[data-state='online'] {
+  color: #4ade80;
+}
+#argus-status[data-state='offline'] {
+  color: #f87171;
+}
+#argus-weather-badge {
+  color: var(--argus-quiet);
+  font-size: 10px;
+}
+#argus-weather-badge[data-color='green'] {
+  color: #4ade80;
+}
+#argus-weather-badge[data-color='yellow'] {
+  color: var(--argus-warning);
+}
+#argus-weather-badge[data-color='red'] {
+  color: #f87171;
+}
+
+/* Question box */
+#argus-search-input,
+#argus-poi-select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(100, 200, 255, 0.35);
+  border-radius: 4px;
+  background: #0b1120;
+  color: var(--argus-strong);
+  font: inherit;
+}
+.argus-button {
+  padding: 6px 10px;
+  border: 1px solid #38bdf8;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+.argus-button:hover {
+  background: rgba(56, 189, 248, 0.35);
+}
+.argus-button.argus-track {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+.argus-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.argus-chip {
+  padding: 2px 6px;
+  border: 1px solid rgba(100, 200, 255, 0.25);
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.8);
+  color: var(--argus-text);
+  font: inherit;
+  font-size: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+.argus-chip:hover {
+  border-color: #38bdf8;
+  color: var(--argus-strong);
+}
+.argus-container
+  :is(button, input, select, summary, .argus-curves):focus-visible {
+  outline: 2px solid var(--argus-accent);
+  outline-offset: 1px;
+}
+
+/* Answers and reports */
+#argus-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 38vh;
+  padding: 8px;
+  overflow-y: auto;
+  border-left: 2px solid #38bdf8;
+  background: #0b1120;
+}
+.argus-question {
+  color: var(--argus-quiet);
+}
+.argus-text {
+  color: #e2e8f0;
+  overflow-wrap: anywhere;
+}
+.argus-text.argus-conflict {
+  color: var(--argus-warning);
+  font-size: 11px;
+}
+#argus-report-body {
+  max-height: 38vh;
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--argus-line);
+  border-radius: 6px;
+  background: #0b1120;
+}
+.argus-container
+  :is(.argus-text, details)
+  :is(p, ul, ol, h4, table, hr):not(:first-child) {
+  margin-top: 6px;
+}
+.argus-container :is(p, ul, ol, dl, dd, h4) {
+  margin: 0;
+}
+.argus-container :is(ul, ol) {
+  padding-left: 18px;
+}
+.argus-container li.argus-inner {
+  margin-left: 14px;
+}
+.argus-container h4 {
+  color: var(--argus-accent);
+  font-size: 11px;
+}
+.argus-container hr {
+  border: 0;
+  border-top: 1px solid var(--argus-line);
+}
+.argus-container a {
+  color: var(--argus-accent);
+}
+.argus-scroll {
+  max-height: 220px;
+  overflow: auto;
+}
+.argus-container table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.argus-container :is(th, td) {
+  padding: 2px 6px 2px 0;
+  border-bottom: 1px solid rgba(100, 200, 255, 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+.argus-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.argus-item {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding: 4px 6px;
+  border: 1px solid rgba(100, 200, 255, 0.15);
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.7);
+  color: var(--argus-accent);
+  font: inherit;
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.argus-item:hover {
+  border-color: #38bdf8;
+}
+.argus-item.argus-threat {
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+/* One satellite */
+#argus-sat-name {
+  color: var(--argus-accent);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+#argus-sat-tag {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+  color: #4ade80;
+  font-size: 9px;
+  font-weight: 600;
+}
+#argus-sat-tag[data-tone='red'] {
+  color: #f87171;
+}
+#argus-sat-tag[data-tone='yellow'] {
+  color: var(--argus-warning);
+}
+.argus-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 8px;
+}
+.argus-wide {
+  grid-column: 1 / -1;
+}
+.argus-value,
+.argus-facts dd {
+  color: var(--argus-strong);
+  font-weight: 600;
+}
+.argus-facts {
+  display: grid;
+  grid-template-columns: 66px 1fr;
+  gap: 5px 6px;
+}
+.argus-facts dt {
+  padding-top: 2px;
+}
+.argus-facts small {
+  display: block;
+  font-weight: 400;
+}
+.argus-box {
+  padding: 6px;
+  border: 1px solid rgba(100, 200, 255, 0.1);
+  border-radius: 4px;
+  background: rgba(10, 14, 23, 0.4);
+}
+.argus-box strong {
+  color: var(--argus-quiet);
+  font-size: 10px;
+  text-align: right;
+}
+.argus-container summary {
+  color: #38bdf8;
+  font-size: 10px;
+  cursor: pointer;
+}
+#argus-history > summary {
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+/* Curves of the stored orbits */
+.argus-curves {
+  margin-top: 6px;
+  touch-action: pan-y;
+}
+.argus-readout {
+  display: block;
+  color: var(--argus-strong);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.argus-curve-title {
+  margin-top: 6px;
+  color: var(--argus-quiet);
+  font-size: 9px;
+}
+.argus-curves svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.argus-curves text {
+  fill: var(--argus-quiet);
+  font-size: 8.5px;
+}
+.argus-grid {
+  stroke: rgba(148, 163, 184, 0.22);
+}
+.argus-line {
+  fill: none;
+  stroke: var(--argus-curve);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+.argus-cross {
+  stroke: rgba(203, 213, 225, 0.6);
+}
+.argus-dot {
+  fill: var(--argus-curve);
+  stroke: var(--argus-surface);
+  stroke-width: 2;
+}
+.argus-mark {
+  stroke: var(--argus-change);
+  stroke-width: 2;
+}
+.argus-mark-key {
+  display: inline-block;
+  width: 2px;
+  height: 9px;
+  margin-right: 6px;
+  background: var(--argus-change);
+}

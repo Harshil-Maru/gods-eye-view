@@ -76,18 +76,6 @@ const PLACES = [
   place: Object.freeze({ name: names[0], iata, lat, lon }),
 }));
 
-/** Theaters ARGUS knows by a short key, and how the map search calls them. */
-const SCAN_PLACES = [
-  [/\b(?:loc|line of control|kashmir|srinagar)\b/, 'loc', 'Srinagar'],
-  [/\bsiachen\b/, 'siachen', 'Siachen Glacier'],
-  [/\b(?:ladakh|leh)\b/, 'ladakh', 'Ladakh'],
-  [/\b(?:andamans?|malacca|port blair)\b/, 'andaman', 'Port Blair'],
-  [/\b(?:indian ocean|ior)\b/, 'indian_ocean', 'Indian Ocean'],
-  [/\b(?:vizag|visakhapatnam)\b/, 'vizag', 'Visakhapatnam'],
-  [/\b(?:mumbai|bombay)\b/, 'mumbai', 'Mumbai'],
-  [/\bdelhi\b/, 'delhi', 'New Delhi'],
-];
-
 const ISS = 25544;
 const KNOWN_SATELLITES = [
   // Before the ISS: this one is a "space station" too
@@ -146,20 +134,6 @@ export function placeInText(text) {
     names.some((name) => hasPhrase(words, plain(name))),
   );
   return found.length === 1 ? found[0].place : null;
-}
-
-/**
- * Key for the ARGUS scan and name for the map search.
- * @param {string} text
- * @returns {{key: string, query: string}|null}
- */
-export function scanPlace(text) {
-  const words = plain(text);
-  if (!words) return null;
-  const known = SCAN_PLACES.find(([pattern]) => pattern.test(words));
-  return known
-    ? { key: known[1], query: known[2] }
-    : { key: words, query: String(text).trim() };
 }
 
 /**
@@ -277,16 +251,26 @@ export function positionSpeech(sat) {
 }
 
 /**
- * What a scan found. `total_found` counts far more: everything N2YO sent, also what is
- * thousands of kilometers away.
- * @param {string} place
- * @param {{norad_ids?: number[], satellites?: Object[], location?: Object, query?: Object}} scan
+ * The beginning of a written answer, to be spoken. The ARGUS panel shows all of it.
+ * @param {string} text Markdown
  */
-export function scanSpeech(place, scan) {
-  const count = (scan.norad_ids ?? scan.satellites ?? []).length;
-  const range = scan.location?.max_distance_km ?? scan.query?.max_distance_km;
-  const where = range ? `within ${range} kilometers of` : 'over';
-  return `Scan of ${place}: ${count || 'no'} ${count === 1 ? 'object is' : 'objects are'} ${where} this place now, debris included.`;
+export function spokenAnswer(text) {
+  const words = text
+    .replace(/^[\s#>|:-]+|[*_`|]/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\bkm\/s\b/g, 'kilometers per second')
+    .replace(/\bkm\b/g, 'kilometers')
+    .replace(/° ([NESW])\b/g, (_, side) => ` degrees ${SIDES[side]}`)
+    .replace(/°/g, ' degrees')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sentences = words.split(/(?<=[.!?])\s+/);
+  let spoken = sentences.shift();
+  while (sentences.length && spoken.length + sentences[0].length < SPOKEN)
+    spoken += ` ${sentences.shift()}`;
+  return sentences.length
+    ? `${spoken} The ARGUS panel shows the rest.`
+    : spoken;
 }
 
 /**
@@ -326,6 +310,10 @@ export function overpassSpeech(satellite, place, passes, now = new Date()) {
       : '';
   return `Next pass of ${satellite} over ${place}: ${date} at ${time} IST, ${wait}. It climbs to ${Math.round(next.max_elevation_deg)} degrees and stays above 5 degrees for about ${Math.max(1, Math.round(next.duration_seconds / 60))} minutes.${more}`;
 }
+
+/** As many characters as somebody listens to. */
+const SPOKEN = 300;
+const SIDES = { N: 'north', E: 'east', S: 'south', W: 'west' };
 
 const SCAN_ORDER =
   /^(?:please )?(?:(?:do|start|run) (?:a |an )?)?scan (?:(?:the )?(?:airspace|sky|skies) )?(?:(?:over|above|of|near|for) )?(?:the )?(.+?)(?: (?:airspace|now|please))*$/;
@@ -477,6 +465,10 @@ export function resolveVoiceCommand(answer, prompt, findSatellite) {
     case null:
       return ask(speech || 'Sorry, I did not understand that.');
 
+    // ARGUS answers with its data, so it gets the words of the user
+    case 'ask_argus':
+      return { action, args: { question: prompt }, speech: '' };
+
     case 'mark_flight_route': {
       const said = routeInText(prompt) || {};
       const names = [
@@ -582,7 +574,11 @@ export function resolveVoiceCommand(answer, prompt, findSatellite) {
 
     case 'argus_scan':
       return plain(given.location) && !NO_PLACE.test(plain(given.location))
-        ? { action, args: { location: given.location }, speech }
+        ? {
+            action: 'ask_argus',
+            args: { question: `Satellites over ${given.location}` },
+            speech: '',
+          }
         : ask('Over which place should I look for satellites?');
 
     case 'fly_to_location':

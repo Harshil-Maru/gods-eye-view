@@ -226,11 +226,20 @@
 #right-context-rail #cctv-panel:not(.collapsed) .cctv-panel-inner,
 #right-context-rail
   #street-level-panel:not(.collapsed)
-  .street-level-panel-inner,
-#right-context-rail #argus-panel:not(.collapsed) .argus-panel-inner {
+  .street-level-panel-inner {
   max-height: 100%;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+/* Only the body of this panel scrolls, so its heading stays in view */
+#right-context-rail #argus-panel:not(.collapsed) .argus-panel-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+}
+#argus-panel .argus-panel-inner > .panel-header {
+  flex: 0 0 auto;
 }
 #argus-panel.collapsed #argus-panel-body,
 #argus-panel[hidden] {

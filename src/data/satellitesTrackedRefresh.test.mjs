@@ -411,3 +411,49 @@ test('the tracked label marks an estimated mission as an estimate', (t) =>
     { mission: null, mission_estimate: 'Communication' },
     'Communication (estimate)',
   ));
+
+test('a satellite that the globe does not have is followed only if ARGUS has its orbit', async (t) => {
+  const viewer = {
+    entities: new Cesium.EntityCollection(),
+    trackedEntity: undefined,
+    scene: {
+      frameState: { frameNumber: 1 },
+      primitives: { add: (primitive) => primitive, remove() {} },
+    },
+  };
+  _setSatelliteLabelLifecycleStateForTest({
+    viewer,
+    satrec: twoline2satrec(L1, L2),
+    point: { position: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 420_000) },
+  });
+  // An invented orbit, 5,900 km high
+  const tle = {
+    tle_line1: { value: '1 00900U 00001A   26365.00000000  .00000000  00000-0  00000+0 0    15' },
+    tle_line2: { value: '2 00900 109.4349 114.5916 0045000  57.2958  28.6479  6.38504167    10' },
+  };
+  const answers = {
+    900: { identity: { name: { value: 'INVENTED 1' } }, tle },
+    901: { identity: { name: { value: 'BURNED UP' } }, tle: {} },
+    902: { identity: { name: { value: 'INVENTED 2' } }, tle },
+  };
+  t.mock.method(argusClient, 'getDna', async (noradId) => answers[noradId] ?? null);
+  t.mock.method(argusClient, 'getSummary', async () => null);
+  try {
+    assert.equal(await satellitesLayer.trackSatellite(901, { origin: 'user' }), false);
+    assert.equal(await satellitesLayer.trackSatellite(903, { origin: 'user' }), false);
+    assert.equal(viewer.trackedEntity, undefined);
+    assert.equal(await satellitesLayer.trackSatellite(900, { origin: 'user' }), true);
+    assert.equal(viewer.trackedEntity.gevTrackedId, 'satellites:900');
+
+    // An orbit that arrives late does not take the camera away from a newer choice
+    const late = satellitesLayer.trackSatellite(902, { origin: 'user' });
+    assert.equal(await satellitesLayer.trackSatellite(25544, { origin: 'user' }), true);
+    assert.equal(await late, false);
+    assert.equal(viewer.trackedEntity.gevTrackedId, 'satellites:25544');
+  } finally {
+    satellitesLayer.stopTracking();
+    _removeSatelliteTrackingCandidateForTest(900);
+    _removeSatelliteTrackingCandidateForTest(25544);
+    _clearSatelliteLabelLifecycleForTest();
+  }
+});

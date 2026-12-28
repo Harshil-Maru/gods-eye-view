@@ -67,7 +67,7 @@ async function runAudit() {
 
   // Voice Test Suite
   const voiceQueries = [
-    { prompt: 'satellite over the Delhi', expectedAction: 'argus_scan', desc: 'Airspace Radar Scan' },
+    { prompt: 'satellite over the Delhi', expectedAction: 'ask_argus', desc: 'Airspace Radar Scan' },
     { prompt: 'tell me the exact location of ISS is', expectedAction: 'track_entity', desc: 'Live Astrodynamics Telemetry' },
     { prompt: 'display all the starlink satellites over the globe', expectedAction: 'set_satellite_catalog', desc: 'Starlink Mega-Constellation' },
     { prompt: 'start flights layer', expectedAction: 'set_layer_visibility', desc: 'Layer Visibility Action' },

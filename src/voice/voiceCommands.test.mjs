@@ -11,8 +11,7 @@ import {
   positionSpeech,
   resolveVoiceCommand,
   satelliteInText,
-  scanPlace,
-  scanSpeech,
+  spokenAnswer,
 } from './voiceCommands.js';
 
 const CATALOGUE = [
@@ -65,14 +64,6 @@ test('a place is found by its whole name only', () => {
   assert.equal(placeInText('when does it pass over Paris').name, 'Paris');
   assert.equal(placeInText('from Paris to London'), null);
   assert.equal(placeInText('is it over the city'), null);
-});
-
-test('a scan goes to the place that was said', () => {
-  assert.deepEqual(scanPlace('Kashmir'), { key: 'loc', query: 'Srinagar' });
-  assert.equal(scanPlace('Leh').key, 'ladakh');
-  assert.equal(scanPlace('Pacific Ocean').key, 'pacific ocean');
-  assert.equal(scanPlace('Raleigh local airport').key, 'raleigh local airport');
-  assert.equal(scanPlace(''), null);
 });
 
 test('the ISS is a word, not three letters', () => {
@@ -309,43 +300,76 @@ test('a scan without a place asks for one', () => {
     });
   for (const location of [undefined, '', 'current view', 'here'])
     assert.equal(scan(location).action, null, String(location));
-  assert.equal(scan('Ladakh').args.location, 'Ladakh');
+  // ARGUS does the scan, as if somebody had typed the question
+  assert.deepEqual(scan('Ladakh'), {
+    action: 'ask_argus',
+    args: { question: 'Satellites over Ladakh' },
+    speech: '',
+  });
 });
 
-test('a scan counts what is in range, not everything N2YO sent', () => {
-  const scan = {
-    total_found: 1346,
-    norad_ids: [1, 2, 3],
-    location: { max_distance_km: 800 },
-  };
+test('a question goes to ARGUS in the words of the user', () => {
+  const prompt = 'Who operates Cartosat 3?';
+  const answer = { action: 'ask_argus', args: {}, speech: 'ISRO, I think.' };
+  assert.deepEqual(resolve(prompt, answer), {
+    action: 'ask_argus',
+    args: { question: prompt },
+    speech: '', // The language model does not answer it itself
+  });
+});
+
+test('an answer is spoken as plain words', () => {
   assert.equal(
-    scanSpeech('Paris', scan),
-    'Scan of Paris: 3 objects are within 800 kilometers of this place now, debris included.',
+    spokenAnswer('**ISS** is 420 km above 12.50° S, 7.10° E, at 7.7 km/s.'),
+    'ISS is 420 kilometers above 12.50 degrees south, 7.10 degrees east, at 7.7 kilometers per second.',
   );
-  assert.match(scanSpeech('Paris', { norad_ids: [] }), /no objects are over/);
+  assert.equal(
+    spokenAnswer('## Title\n\n- one, see [NASA](https://nasa.gov)\n- `two`'),
+    'Title one, see NASA two',
+  );
+});
+
+test('a long answer is spoken in part', () => {
+  const sentence = 'This sentence has nearly sixty characters, so five fit in.';
+  const spoken = spokenAnswer(Array(20).fill(sentence).join(' '));
+  assert.ok(spoken.length < 400, String(spoken.length));
+  assert.match(spoken, /fit in\. The ARGUS panel shows the rest\.$/);
+  // One long sentence is not cut in the middle
+  const long = 'word '.repeat(100).trim();
+  assert.equal(spokenAnswer(long), long);
 });
 
 test('clear commands work without the language model', () => {
   const cases = [
-    ['Scan Delhi', 'argus_scan', { location: 'delhi' }],
-    ['scan the airspace over Ladakh now', 'argus_scan', { location: 'ladakh' }],
+    ['Scan Delhi', 'argus_scan', { location: 'delhi' }, 'ask_argus'],
+    [
+      'scan the airspace over Ladakh now',
+      'argus_scan',
+      { location: 'ladakh' },
+      'ask_argus',
+    ],
     [
       'Which satellites are over Tokyo right now?',
       'argus_scan',
       { location: 'tokyo' },
+      'ask_argus',
     ],
     ['Fly to New York', 'fly_to_location', { query: 'new york' }],
-    ['please take me to the Eiffel Tower', 'fly_to_location', { query: 'eiffel tower' }],
+    [
+      'please take me to the Eiffel Tower',
+      'fly_to_location',
+      { query: 'eiffel tower' },
+    ],
     ['Where is Paris?', 'fly_to_location', { query: 'paris' }],
     ['Track Cartosat-3', 'track_entity', { name: 'cartosat 3' }],
     ['Where is the ISS?', 'track_entity', {}],
     ['Turn on the ships layer', 'set_layer_visibility', {}],
   ];
-  for (const [prompt, action, args] of cases) {
+  for (const [prompt, action, args, resolved = action] of cases) {
     const command = commandInText(prompt);
     assert.equal(command?.action, action, prompt);
     assert.deepEqual(command.args, args, prompt);
-    assert.equal(resolve(prompt, command).action, action, prompt);
+    assert.equal(resolve(prompt, command).action, resolved, prompt);
   }
 });
 
@@ -363,6 +387,9 @@ test('an unclear sentence is not turned into a command', () => {
       `${prompt}: ${JSON.stringify(command)}`,
     );
   }
-  assert.equal(commandInText('Fly to Paris and then show the satellites'), null);
+  assert.equal(
+    commandInText('Fly to Paris and then show the satellites'),
+    null,
+  );
   assert.equal(commandInText('How are you?'), null);
 });

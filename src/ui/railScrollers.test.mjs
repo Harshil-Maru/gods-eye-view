@@ -28,3 +28,15 @@ test('every scroller the rail measuring pass lifts restores its scroll offset', 
     assert.match(tag, /data-rail-scroller/, `${className} restores its scroll`);
   }
 });
+
+// Two scroll areas inside one another show two scrollbars side by side.
+test('only the body of the ARGUS panel scrolls', () => {
+  const css = read('./styles/layers.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const scrolls = (selector) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some(
+      ([, selectors, rule]) =>
+        selectors.includes(selector) && /overflow(-y)?: auto/.test(rule),
+    );
+  assert.equal(scrolls('#argus-panel-body'), true);
+  assert.equal(scrolls('.argus-panel-inner'), false);
+});
