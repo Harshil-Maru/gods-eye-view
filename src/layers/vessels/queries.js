@@ -6,6 +6,7 @@ import {
   REFRESH_MS,
   FOCUS_EVIDENCE_DEV,
   AIS_FIRST_CONNECT_LABEL,
+  AIS_GUIDANCE,
 } from './policy.js';
 
 export function createQueries({
@@ -235,7 +236,7 @@ export function createQueries({
 
     icon: '◭',
 
-    source: 'AISStream',
+    source: 'Vessels',
 
     updateInterval: REFRESH_MS,
 
@@ -512,7 +513,10 @@ export function createQueries({
         status:
           state.feed.firstConnectPhase === 'unavailable'
             ? 'unavailable'
-            : undefined,
+            : (state.feed.guidance ?? undefined),
+        statusMessage: state.feed.guidance
+          ? AIS_GUIDANCE[state.feed.guidance]
+          : undefined,
         transportStatus: state.feed.transportStatus,
         lastMessageAt: state.feed.lastMessageAt,
         rawRowCount: state.feed.rawRowCount,

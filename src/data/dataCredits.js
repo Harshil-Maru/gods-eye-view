@@ -120,9 +120,23 @@ export const DATA_CREDITS = [
       'explicit permission of David J Taylor, Edinburgh',
   },
   {
-    key: 'aisstream',
+    key: 'openwaters-ais',
     html:
       'Live vessels (AIS): ' +
+      '<a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters AIS</a>, ' +
+      'with information from its volunteer database ' +
+      '(<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>) · ' +
+      'data of the <a href="https://www.kystverket.no/" target="_blank" rel="noopener">Norwegian Coastal Administration</a> ' +
+      'and <a href="https://www.barentswatch.no/" target="_blank" rel="noopener">BarentsWatch</a> ' +
+      '(<a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noopener">NLOD 2.0</a>) · ' +
+      '<a href="https://www.digitraffic.fi/" target="_blank" rel="noopener">Fintraffic / digitraffic.fi</a> ' +
+      '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) · ' +
+      '<a href="https://www.aishub.net" target="_blank" rel="noopener">AISHub contributors</a>',
+  },
+  {
+    key: 'aisstream',
+    html:
+      'Live vessels (AIS), with a key of aisstream.io: ' +
       '<a href="https://aisstream.io" target="_blank" rel="noopener">AISStream.io</a>',
   },
   {

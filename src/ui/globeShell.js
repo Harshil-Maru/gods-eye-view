@@ -255,6 +255,18 @@ export function layerNote(name, layer) {
   );
 }
 
+/** Whether the hint of a switch must stay: a problem, a request, or no answer yet. */
+export function layerNeedsAttention(layer) {
+  if (!layer?.enabled) return layer?.lifecycleState === 'enabling';
+  const stats = layer.stats ?? {};
+  return (
+    layer.lifecycleState === 'enabling' ||
+    layerNote('', layer).isProblem ||
+    layerFeedState(stats) === 'loading' ||
+    Boolean(stats.statusMessage)
+  );
+}
+
 /**
  * Starts the globe view, or the expert view if that was the last choice.
  * @param {Object} options
@@ -291,6 +303,7 @@ export function createGlobeShell({
   let isWanted = true; // The user wants it. A cockpit replaces it for a while
   let opened = null; // Name of the view in the drawer
   let noted = null; // The switch the hint is about
+  let isLeft = false; // The pointer left the switches, the hint stays only while needed
   let isStarted = false; // Panels that open before that are being restored
   let clickedAt = -Infinity; // Last click on the globe itself
 
@@ -328,6 +341,10 @@ export function createGlobeShell({
         'globe-problem',
         isOn && layerNote('', layer).isProblem,
       );
+    }
+    if (isLeft && !layerNeedsAttention(layerOf(noted))) {
+      noted = null;
+      isLeft = false;
     }
     const hint = noted ? layerNote(nameOf(noted), layerOf(noted)).text : '';
     if ($('globe-hint').textContent !== hint)
@@ -649,6 +666,7 @@ export function createGlobeShell({
   // ── Input ──
   const tell = (id) => {
     noted = id;
+    isLeft = false;
     sync();
   };
   const switchAt = (event) =>
@@ -670,13 +688,8 @@ export function createGlobeShell({
   listen(switches, 'pointerover', (event) => tell(switchAt(event) ?? noted));
   listen(switches, 'focusin', (event) => tell(switchAt(event)));
   listen(switches, 'pointerleave', () => {
-    // A problem stays readable
-    if (
-      !noted ||
-      !layerNote('', layerOf(noted)).isProblem ||
-      !layerOf(noted)?.enabled
-    )
-      tell(null);
+    isLeft = Boolean(noted);
+    sync();
   });
 
   listen(question, 'focus', () => {

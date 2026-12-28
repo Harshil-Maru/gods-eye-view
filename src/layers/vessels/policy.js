@@ -2,6 +2,7 @@ export {
   PARTIAL_RETENTION_MS,
   SELECTED_PIN_REFRESHES,
   AIS_FIRST_CONNECT_LABEL,
+  AIS_GUIDANCE,
 } from './recordPolicy.js';
 import { VESSEL_LABEL_GRID_PX } from '../../data/vesselLabels.js';
 

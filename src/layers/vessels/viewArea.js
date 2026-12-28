@@ -1,18 +1,26 @@
 /** Smallest area asked for around the view, in kilometres. */
 export const VIEW_AREA_MIN_RADIUS_KM = 10;
-/** Largest area asked for; a wider view asks for every vessel instead. */
-export const VIEW_AREA_MAX_RADIUS_KM = 450;
+/** Largest area asked for: a little more than Open Waters gives at once. */
+export const VIEW_AREA_MAX_RADIUS_KM = 600;
+/**
+ * A view from higher up asks for every vessel instead. A search for a place
+ * ends 1,800 km above it and must still show its ships.
+ */
+export const VIEW_AREA_MAX_HEIGHT_KM = 2500;
 
 /**
  * The radius worth asking for from a camera this high, in kilometres: about
- * the height, so the area covers what a camera looking down shows. Null when
- * the view is wide enough that every vessel is wanted.
+ * the height, so the area covers what a camera looking down shows, up to the
+ * largest area. Null when the view is so wide that every vessel is wanted.
  */
 export function viewAreaRadiusKm(heightM) {
   if (!Number.isFinite(heightM)) return null;
-  const radiusKm = heightM / 1000;
-  if (radiusKm > VIEW_AREA_MAX_RADIUS_KM) return null;
-  return Math.max(VIEW_AREA_MIN_RADIUS_KM, radiusKm);
+  const heightKm = heightM / 1000;
+  if (heightKm > VIEW_AREA_MAX_HEIGHT_KM) return null;
+  return Math.min(
+    VIEW_AREA_MAX_RADIUS_KM,
+    Math.max(VIEW_AREA_MIN_RADIUS_KM, heightKm),
+  );
 }
 
 /**

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  VIEW_AREA_MAX_HEIGHT_KM,
   VIEW_AREA_MAX_RADIUS_KM,
   VIEW_AREA_MIN_RADIUS_KM,
   viewAreaMovedEnough,
@@ -14,7 +15,12 @@ test('the area asked for follows the camera height, and a wide view asks for eve
     viewAreaRadiusKm(VIEW_AREA_MAX_RADIUS_KM * 1000),
     VIEW_AREA_MAX_RADIUS_KM,
   );
-  assert.equal(viewAreaRadiusKm(VIEW_AREA_MAX_RADIUS_KM * 1000 + 1), null);
+  assert.equal(
+    viewAreaRadiusKm(1_800_000),
+    VIEW_AREA_MAX_RADIUS_KM,
+    'the height at which a search for a place ends',
+  );
+  assert.equal(viewAreaRadiusKm(VIEW_AREA_MAX_HEIGHT_KM * 1000 + 1), null);
   assert.equal(viewAreaRadiusKm(Number.NaN), null);
 });
 

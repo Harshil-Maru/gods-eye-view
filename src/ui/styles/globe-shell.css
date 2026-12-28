@@ -114,7 +114,7 @@ body.globe-view {
 /* ── Search bar and switches ── */
 #globe-dock {
   position: absolute;
-  bottom: 18px;
+  bottom: 46px; /* The sources of the map stand below it */
   left: 50%;
   display: grid;
   gap: 10px;
@@ -208,8 +208,7 @@ body.globe-view {
 }
 #globe-shell #globe-hint {
   width: fit-content;
-  min-height: 24px;
-  margin: -6px auto 0;
+  margin: 0 auto;
   color: var(--globe-soft);
   font-size: 14px;
   text-align: center;
@@ -217,6 +216,9 @@ body.globe-view {
     0 0 6px #000,
     0 0 3px #000;
   pointer-events: none;
+}
+#globe-hint:empty {
+  margin-bottom: -10px !important; /* No gap for an empty line */
 }
 #globe-hint:not(:empty) {
   padding: 1px 12px;
@@ -1066,7 +1068,7 @@ body.cockpit-mode {
     font-size: clamp(13px, 4vw, 16px);
   }
   #globe-dock {
-    bottom: 26px;
+    bottom: 54px;
   }
   #globe-reply #argus-answer {
     max-height: 40vh;

@@ -107,6 +107,8 @@ export function createLifecycle({
     state.feed.count = 0;
     state.feed.newestPositionAt = null;
     state.feed.transportStatus = null;
+    state.feed.guidance = null;
+    state.feed.movedWhileLoading = false;
     state.feed.nextAttemptAt = null;
     state.feed.lastMessageAt = null;
     state.feed.rawRowCount = 0;

@@ -147,3 +147,76 @@ test('vessels are asked for by the area in view, and again only when the view mo
   await ingestion.refreshIfMoved();
   assert.deepEqual(asked.at(-1), { maxRows: 500 });
 });
+
+test('a view that is too wide or without ships is guidance, not a fault', async () => {
+  let snapshot;
+  const probe = setup({ getSnapshot: async () => snapshot });
+  const record = {
+    id: '111',
+    reference: '111',
+    latitude: 18.9,
+    longitude: 72.6,
+    observedAtMs: 1700000000000,
+  };
+  const answer = (records, transportStatus) => ({
+    records,
+    source: 'Open Waters AIS',
+    observedAtMs: null,
+    freshness: 'current',
+    complete: true,
+    transportStatus,
+  });
+  snapshot = answer([record], 'live');
+  await probe.methods.update();
+  assert.equal(probe.feed.guidance, null);
+  snapshot = answer([record], 'zoom-in');
+  await probe.methods.update();
+  assert.equal(probe.feed.guidance, 'zoom-in');
+  assert.equal(probe.feed.count, 1);
+  assert.equal(probe.feed.error, null);
+  assert.equal(probe.feed.firstConnectPhase, 'ready');
+  snapshot = answer([], 'empty');
+  await probe.methods.update();
+  assert.equal(probe.feed.guidance, 'empty');
+  assert.equal(probe.feed.count, 0, 'the ships of the last place are gone');
+  assert.equal(probe.feed.stale, false);
+  assert.equal(probe.feed.error, null);
+});
+
+test('a move during a request is asked for when the request has ended', async () => {
+  const asked = [];
+  const waiting = [];
+  let area = { lat: 18.9, lon: 72.6, radiusKm: 40 };
+  const feed = createVesselFeed();
+  feed.enabled = true;
+  feed.sessionId = 1;
+  const ingestion = createIngestion({
+    feed,
+    readSource: () => ({
+      getSnapshot: (query) => {
+        asked.push(query.area);
+        return new Promise((resolve) => waiting.push(resolve));
+      },
+    }),
+    readViewer: () => ({}),
+    readArea: () => area,
+    getRowLimit: () => 500,
+    readCount: () => 0,
+    now: () => 0,
+    setSourceLabel: () => {},
+    applyRows: () => {},
+    classifySnapshot: () => ({ acceptedRows: [], acceptedRowCount: 0 }),
+    isDefinitiveTransportFailure: () => false,
+    isGraceEligibleTransport: () => false,
+    markUnavailable: () => {},
+    settleFirstConnect: () => {},
+  });
+  const first = ingestion.methods.update();
+  const mumbai = area;
+  area = { lat: 13.1, lon: 80.3, radiusKm: 40 };
+  await ingestion.refreshIfMoved();
+  assert.deepEqual(asked, [mumbai]);
+  waiting[0]({ records: [], source: 'Feed' });
+  await first;
+  assert.deepEqual(asked, [mumbai, area]);
+});

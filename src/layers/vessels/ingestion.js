@@ -1,4 +1,4 @@
-import { AIS_FIRST_CONNECT_LABEL } from './recordPolicy.js';
+import { AIS_FIRST_CONNECT_LABEL, AIS_GUIDANCE } from './recordPolicy.js';
 import { viewAreaMovedEnough } from './viewArea.js';
 
 /** Own source requests and classified feed state through explicit operations. */
@@ -81,6 +81,11 @@ export function createIngestion({
         feed.loadingLabel =
           feed.firstConnectPhase === 'loading' ? AIS_FIRST_CONNECT_LABEL : '';
         feed.abort = null;
+        // A move during the request was not asked for yet.
+        if (feed.movedWhileLoading) {
+          feed.movedWhileLoading = false;
+          refreshIfMoved(viewer);
+        }
       }
     }
   }
@@ -108,6 +113,20 @@ export function createIngestion({
     feed.rawRowCount = snapshot.rawRowCount;
     feed.acceptedRowCount = snapshot.acceptedRowCount;
     feed.partial = payload?.complete === false;
+    feed.guidance = Object.hasOwn(AIS_GUIDANCE, snapshot.transportStatus ?? '')
+      ? snapshot.transportStatus
+      : null;
+
+    if (feed.guidance) {
+      settleFirstConnect('ready');
+      applyRows(viewer, snapshot.acceptedRows, { complete: true });
+      feed.count = readCount();
+      feed.stale = false;
+      feed.newestPositionAt = payload?.newestPositionAt || null;
+      feed.error = null;
+      feed.lastUpdate = payload?.observedAtMs || now();
+      return { reconciled: true, ...snapshot, error: null };
+    }
 
     if (snapshot.acceptedRowCount === 0) {
       feed.count = readCount();
@@ -176,7 +195,11 @@ export function createIngestion({
   }
   /** Ask again when the view moved away from the last area asked for. */
   function refreshIfMoved(viewer) {
-    if (!feed.enabled || feed.loading) return Promise.resolve();
+    if (!feed.enabled) return Promise.resolve();
+    if (feed.loading) {
+      feed.movedWhileLoading = true;
+      return Promise.resolve();
+    }
     const active = viewer || readViewer();
     if (!viewAreaMovedEnough(feed.lastArea ?? null, readArea(active)))
       return Promise.resolve();
@@ -226,6 +249,10 @@ export function createVesselFeed() {
     abort: null,
     /** The area last asked for, null for every vessel. */
     lastArea: null,
+    /** The camera moved during a request. */
+    movedWhileLoading: false,
+    /** 'zoom-in' or 'empty' when the server asks for another view. */
+    guidance: null,
     /** Stops listening for camera moves. */
     removeViewListener: null,
   };

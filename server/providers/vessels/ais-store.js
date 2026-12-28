@@ -63,6 +63,10 @@ export function ingestAisStreamEnvelope(envelope) {
   // delivering AIS traffic, so it counts as liveness.
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return true;
 
+  // A replay of known positions can arrive between live ones; the newest wins.
+  const epochSec = aisEpochSeconds(metadata.time_utc ?? metadata.TimeUtc);
+  if (epochSec < _aisStreamVessels.get(mmsi)?.last_position_epoch) return true;
+
   const staticData = _aisStreamStatic.get(mmsi) || {};
   _aisStreamVessels.set(mmsi, {
     lat,
@@ -80,16 +84,11 @@ export function ingestAisStreamEnvelope(envelope) {
     ),
     // Use the AIS message's own report time, not server ingest wall-clock —
     // trail spacing and dead reckoning depend on true fix epochs.
-    last_position_epoch: aisEpochSeconds(metadata.time_utc ?? metadata.TimeUtc),
+    last_position_epoch: epochSec,
     _updatedAt: Date.now(),
   });
 
-  appendAisTrackSample(
-    mmsi,
-    lat,
-    lon,
-    aisEpochSeconds(metadata.time_utc ?? metadata.TimeUtc),
-  );
+  appendAisTrackSample(mmsi, lat, lon, epochSec);
 
   pruneAisStreamCache();
   return true;
@@ -218,18 +217,26 @@ function vesselTypeFromAis(message, staticData = {}) {
   );
 }
 
-export function aisStreamRows(maxRows) {
+export function aisStreamRows(maxRows, keep = () => true) {
   const cutoff = Date.now() - AISSTREAM_STALE_MS;
   const rows = [];
   for (const row of _aisStreamVessels.values()) {
-    if (row._updatedAt >= cutoff) rows.push(row);
+    if (row._updatedAt >= cutoff && keep(row)) rows.push(row);
   }
   rows.sort((a, b) => b._updatedAt - a._updatedAt);
   return rows.slice(0, maxRows).map(({ _updatedAt, ...row }) => row);
 }
 
+/** Going through every vessel for every message would stall a large replay. */
+const PRUNE_INTERVAL_MS = 10_000;
+let _nextPruneAt = 0;
+
 function pruneAisStreamCache() {
-  const cutoff = Date.now() - AISSTREAM_STALE_MS;
+  const now = Date.now();
+  if (now < _nextPruneAt && _aisStreamVessels.size <= AISSTREAM_CACHE_MAX)
+    return;
+  _nextPruneAt = now + PRUNE_INTERVAL_MS;
+  const cutoff = now - AISSTREAM_STALE_MS;
   for (const [mmsi, row] of _aisStreamVessels) {
     if (row._updatedAt < cutoff) {
       _aisStreamVessels.delete(mmsi);

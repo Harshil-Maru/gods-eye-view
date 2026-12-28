@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { REGISTERED_LAYER_IDS } from '../data/layerState.js';
-import { layerNote, MENU, VIEWS } from './globeShell.js';
+import { layerNeedsAttention, layerNote, MENU, VIEWS } from './globeShell.js';
 import { LAYER_MEANINGS } from './layerMeanings.js';
 import { VIEW_HELP } from './viewHelp.js';
 
@@ -87,6 +87,22 @@ test('the explanations belong to a view', () => {
   }
 });
 
+test('a hint stays after the pointer left only while it is needed', () => {
+  const needs = (more) =>
+    layerNeedsAttention({ id: 'ais-live-vessels', enabled: true, ...more });
+  const shown = { count: 5, lastUpdate: Date.now() };
+  assert.equal(needs({ stats: shown }), false);
+  assert.equal(needs({ enabled: false }), false);
+  assert.equal(layerNeedsAttention(undefined), false);
+  assert.equal(needs({ enabled: false, lifecycleState: 'enabling' }), true);
+  assert.equal(needs({ stats: { loading: true } }), true);
+  assert.equal(needs({ stats: { error: 'feed down', count: 0 } }), true);
+  assert.equal(
+    needs({ stats: { ...shown, status: 'zoom-in', statusMessage: 'zoom in' } }),
+    true,
+  );
+});
+
 test('the hint of a switch says what is shown, or why nothing is', () => {
   const layer = (more) => ({ id: 'flights', enabled: true, ...more });
   const note = (more) => layerNote('Planes', layer(more));
@@ -102,6 +118,10 @@ test('the hint of a switch says what is shown, or why nothing is', () => {
   assert.equal(
     note({ lifecycleState: 'enabling' }).text,
     'Planes: one moment…',
+  );
+  assert.deepEqual(
+    note({ stats: { status: 'zoom-in', statusMessage: 'zoom in', count: 0 } }),
+    { text: 'Planes: zoom in', isProblem: false },
   );
   for (const stats of [
     { keyRequired: true },

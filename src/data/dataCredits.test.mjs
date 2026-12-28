@@ -38,6 +38,18 @@ test('adsbdb is credited and carries its published route-data restriction', () =
   assert.match(credit.html, /href="https:\/\/www\.adsbdb\.com"/);
 });
 
+test('Open Waters AIS is credited with the licences of its sources', () => {
+  const { html } = DATA_CREDITS.find((entry) => entry.key === 'openwaters-ais');
+  assert.match(html, /href="https:\/\/openwaters\.io\/ais\/"/);
+  for (const words of [
+    /volunteer database .*ODbL 1\.0/,
+    /Norwegian Coastal Administration.*BarentsWatch.*NLOD 2\.0/,
+    /digitraffic\.fi.*CC BY 4\.0/,
+    /AISHub contributors/,
+  ])
+    assert.match(html, words);
+});
+
 test('OpenStreetMap has one generic data credit with separate tile and names distributors', () => {
   const osm = DATA_CREDITS.filter((entry) =>
     entry.html.includes('openstreetmap.org/copyright'),

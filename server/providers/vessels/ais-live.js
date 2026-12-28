@@ -11,6 +11,13 @@ import {
   aisStreamRows,
   newestAisPositionAt,
 } from './ais-store.js';
+import {
+  OPEN_WATERS_MAX_POSITION_AGE_MS,
+  OPEN_WATERS_SOURCE,
+  OPEN_WATERS_URL,
+  boxContains,
+  createOpenWatersFeed,
+} from './openwaters.js';
 // ---------------------------------------------------------------------------
 // AISStream live vessel cache state
 // ---------------------------------------------------------------------------
@@ -62,8 +69,79 @@ let _aisNeedsRearm = false;
 /** @type {Function|null|undefined} `ws` constructor; null = unavailable, undefined = not yet probed. */
 let _aisWebSocketImpl;
 
+/** @type {ReturnType<typeof createOpenWatersFeed>|null} */
+let _openWaters = null;
+
 /**
- * Vite plugin: AISStream live vessel cache.
+ * Where ships come from: Open Waters needs no key; AISStream is used only when
+ * its key is set. AIS_PROVIDER names one of them, whatever keys there are.
+ */
+function aisProvider() {
+  const named = String(process.env.AIS_PROVIDER || '')
+    .trim()
+    .toLowerCase();
+  if (named === 'aisstream' || named === 'openwaters') return named;
+  return process.env.AISSTREAM_API_KEY ? 'aisstream' : 'openwaters';
+}
+
+function openWaters() {
+  _openWaters ??= createOpenWatersFeed({
+    createSocket: (url, options) => {
+      const WebSocketCtor = aisWebSocketImpl();
+      if (!WebSocketCtor) throw new Error('ws transport unavailable');
+      return new WebSocketCtor(url, options);
+    },
+    ingest: ingestAisStreamEnvelope,
+    // Overridable so the feed can be tried against a local stand-in.
+    resolveUrl: () => process.env.OPEN_WATERS_URL || OPEN_WATERS_URL,
+  });
+  return _openWaters;
+}
+
+/** The ships of the area a view asks for, as the JSON of /api/vessels. */
+async function openWatersPayload(params, maxRows) {
+  const value = (name) =>
+    params.has(name) ? Number(params.get(name)) : Number.NaN;
+  const area = {
+    lat: value('lat'),
+    lon: value('lon'),
+    radiusKm: value('radius_km'),
+  };
+  const isWide = !Number.isFinite(area.radiusKm);
+  const box = await openWaters().request(isWide ? null : area);
+  const oldest = (Date.now() - OPEN_WATERS_MAX_POSITION_AGE_MS) / 1000;
+  const rows = box
+    ? aisStreamRows(
+        maxRows,
+        (row) =>
+          row.last_position_epoch >= oldest &&
+          boxContains(box, row.lat, row.lon),
+      )
+    : [];
+  const feed = openWaters().snapshot();
+  const isHealthy = ['live', 'idle'].includes(feed.status);
+  const status =
+    isWide && isHealthy
+      ? 'zoom-in'
+      : feed.status === 'live' && !rows.length
+        ? 'empty'
+        : feed.status;
+  return {
+    rows,
+    source: OPEN_WATERS_SOURCE,
+    ...feed,
+    status,
+    refreshing: !isHealthy,
+    // A replay brings old and new positions mixed, so the first is not the newest.
+    newestPositionAt: rows.reduce(
+      (newest, { last_position_UTC: at }) => (at > newest ? at : newest),
+      null,
+    ),
+  };
+}
+
+/**
+ * Vite plugin: live vessel cache of AISStream, or of Open Waters without a key.
  *
  * AISStream does not support browser CORS and requires a private API key, so
  * the Vite server keeps one backend websocket open and exposes a same-origin
@@ -73,8 +151,12 @@ export function aisLiveProxy() {
   function install(middlewares) {
     middlewares.use('/api/vessels', async (req, res) => {
       try {
-        res.setHeader('X-Feed-Source', 'AISStream');
-        ensureAisStreamConnection();
+        const isOpenWaters = aisProvider() === 'openwaters';
+        res.setHeader(
+          'X-Feed-Source',
+          isOpenWaters ? OPEN_WATERS_SOURCE : 'AISStream',
+        );
+        if (!isOpenWaters) ensureAisStreamConnection();
         const incoming = new URL(req.url || '', 'http://localhost');
 
         // Track sub-route MUST be handled before the rows snapshot — this
@@ -101,7 +183,7 @@ export function aisLiveProxy() {
             JSON.stringify({
               mmsi,
               samples: readAisTrack(mmsi),
-              source: 'AISStream (accumulated since server start)',
+              source: `${isOpenWaters ? OPEN_WATERS_SOURCE : 'AISStream'} (accumulated since server start)`,
               retainedSec: Math.floor(AISSTREAM_STALE_MS / 1000),
             }),
           );
@@ -114,6 +196,17 @@ export function aisLiveProxy() {
           AISSTREAM_CACHE_MAX,
           AISSTREAM_CACHE_MAX,
         );
+        if (isOpenWaters) {
+          const payload = await openWatersPayload(
+            incoming.searchParams,
+            maxRows,
+          );
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(JSON.stringify(payload));
+          return;
+        }
         const rows = aisStreamRows(maxRows);
 
         const feed = aisStreamStatusSnapshot();
@@ -334,7 +427,7 @@ function startAisStreamWatchdogTick() {
   if (_aisStreamTickTimer) return;
   _aisStreamTickTimer = setInterval(() => {
     try {
-      ensureAisStreamConnection();
+      if (aisProvider() === 'aisstream') ensureAisStreamConnection();
     } catch (error) {
       console.warn('[AISStream] watchdog tick failed', error?.message || '');
     }
@@ -360,6 +453,7 @@ function disposeAisStream() {
     _aisStreamTickTimer = null;
   }
   if (_aisAdapter) _aisAdapter.dispose();
+  _openWaters?.dispose();
   // Drop the cached policy and re-arm LAZILY. Re-deriving budgets here would
   // read process.env before the restarted server's loadEnv() has repopulated
   // it, caching the outgoing configuration; the next ensure() runs after that.
