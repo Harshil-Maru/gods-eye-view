@@ -1,7 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import {
   twoline2satrec,
   propagate,
@@ -90,11 +88,10 @@ export function calculateSatelliteTelemetry(query) {
 }
 
 /**
- * Passes in the next 48 hours, from the ARGUS API or else from its Python code.
+ * Passes in the next 48 hours, from the ARGUS API.
  * @returns {Promise<Array|null>} null if they could not be calculated
  */
 async function calculatePasses(noradId, place) {
-  let data = null;
   try {
     const res = await fetch(`${ARGUS_URL}/satellite/overpass`, {
       method: 'POST',
@@ -108,28 +105,12 @@ async function calculatePasses(noradId, place) {
         min_elevation_deg: 5.0,
       }),
     });
-    if (res.ok) data = await res.json();
-  } catch {
-    console.info('[GeminiVoice] ARGUS API not available, using its Python code directly');
+    if (res.ok) return (await res.json()).passes;
+    console.warn('[GeminiVoice] ARGUS calculated no passes:', res.status);
+  } catch (error) {
+    console.warn('[GeminiVoice] ARGUS did not answer:', error.message);
   }
-
-  if (!data) {
-    try {
-      const pyExe = path.resolve(process.cwd(), '..', 'venv', 'Scripts', 'python.exe');
-      const helperScript = path.resolve(process.cwd(), 'server', 'providers', 'calculateOverpass.py');
-      const args = [helperScript, noradId, place.lat, place.lon, 48, 5].map(String);
-      const { stdout } = await promisify(execFile)(pyExe, args, {
-        encoding: 'utf8',
-        timeout: 30000,
-        windowsHide: true,
-      });
-      data = JSON.parse(stdout.trim());
-    } catch (err) {
-      console.warn('[GeminiVoice] Overpass calculation failed:', err.message);
-    }
-  }
-  // Without an orbit the calculation answers with an error and an empty list
-  return !data?.error && Array.isArray(data?.passes) ? data.passes : null;
+  return null;
 }
 
 const SYSTEM_INSTRUCTIONS = `

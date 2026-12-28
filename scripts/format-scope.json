@@ -77,6 +77,7 @@
   "src/data/aisStreamAdapter.js",
   "src/data/aisWatchdog.js",
   "server/providers/common/geo.js",
+  "server/providers/common/proxy.js",
   "server/providers/common/rate-limit.js",
   "server/providers/places.js",
   "server/providers/places/google-key.js",

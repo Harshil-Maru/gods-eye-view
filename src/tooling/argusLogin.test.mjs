@@ -259,6 +259,66 @@ test('a new password ends every session', async (t) => {
   assert.equal(await status('/', cookie), 401);
 });
 
+/** What the encrypting proxy in Docker adds to every request. */
+const throughProxy = (from) => ({
+  'X-Forwarded-For': from,
+  'X-Forwarded-Proto': 'https',
+  'X-Forwarded-Host': 'argus.example',
+});
+
+function trustProxy(t) {
+  process.env.GEV_TRUSTED_PROXY = '1';
+  t.after(() => delete process.env.GEV_TRUSTED_PROXY);
+}
+
+test('behind the proxy the connection counts as encrypted', async (t) => {
+  trustProxy(t);
+  const { base, status, logIn } = await open(t);
+  const proxy = throughProxy('203.0.113.9');
+  const fromPage = { ...proxy, Origin: base.replace('http:', 'https:') };
+  const answer = await logIn(PASSWORD, { headers: fromPage });
+  assert.equal(answer.status, 303);
+  const [cookie, ...flags] = answer.headers.get('set-cookie').split('; ');
+  assert.match(cookie, /^__Host-argus_session=/);
+  assert.ok(flags.includes('Secure') && flags.includes('Path=/'));
+  const send = (Cookie) => status('/', { headers: { ...proxy, Cookie } });
+  assert.equal(await send(`argus_session=old; ${cookie}`), 200);
+  // The cookie of the unencrypted console does not count here
+  assert.equal(await send(cookie.replace('__Host-', '')), 401);
+  const foreign = { ...proxy, Origin: 'https://example.org' };
+  assert.equal((await logIn(PASSWORD, { headers: foreign })).status, 403);
+});
+
+test('a proxy that nobody has announced is refused', async (t) => {
+  const { logIn } = await open(t);
+  const headers = throughProxy('203.0.113.9');
+  assert.equal((await logIn(PASSWORD, { headers })).status, 403);
+});
+
+test('behind the proxy only the one who guesses has to wait', async (t) => {
+  trustProxy(t);
+  const { logIn } = await open(t);
+  // The first address is what the client claims, the last one what the proxy has seen
+  const from = (claimed) => ({
+    headers: throughProxy(`${claimed}, 203.0.113.9`),
+  });
+  for (let attempt = 0; attempt < 10; attempt++)
+    assert.equal((await logIn('x', from(`10.0.0.${attempt}`))).status, 401);
+  assert.equal((await logIn(PASSWORD, from('10.0.0.99'))).status, 429);
+  const other = { headers: throughProxy('203.0.113.10') };
+  assert.equal((await logIn(PASSWORD, other)).status, 303);
+});
+
+test('behind the proxy nobody gets in while there is no password', async (t) => {
+  trustProxy(t);
+  for (const hash of ['', 'off']) {
+    const { status, logIn } = await open(t, hash);
+    assert.equal(await status('/', { headers: PAGE }), 401);
+    for (const password of ['', PASSWORD])
+      assert.equal((await logIn(password)).status, 401);
+  }
+});
+
 test('without ARGUS there is no login', async (t) => {
   for (const hash of [undefined, '', 'off']) {
     const { status } = await open(t, hash ?? '');

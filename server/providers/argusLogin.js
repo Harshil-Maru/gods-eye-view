@@ -8,20 +8,21 @@
  *
  * Without a hash there is no login, so the console also runs without ARGUS. For tools that
  * open the page themselves, start it with ARGUS_PASSWORD_HASH=off. Any other value that is
- * not a hash lets nobody in, because it can only be a mistake.
+ * not a hash lets nobody in, because it can only be a mistake. Neither does the console
+ * without a hash behind a proxy, because there others can reach it.
  */
 import { createHmac, scrypt, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseEnv, promisify } from 'node:util';
 import { clientKey, makeRateLimiter } from './common/rate-limit.js';
+import { isBehindProxy, isEncrypted } from './common/proxy.js';
 import { readRequestBody } from './common/request.js';
 import { admitSameSite } from './common/same-site.js';
 
-const COOKIE = 'argus_session';
-const COOKIE_VALUE = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`);
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 
 const isOpenToAll = () =>
+  !isBehindProxy() &&
   ['', 'off'].includes(process.env.ARGUS_PASSWORD_HASH ?? '');
 
 function passwordHash() {
@@ -88,17 +89,26 @@ export function readPasswordHash(
   }
 }
 
-/** A browser has the session in a cookie, a program sends it in a header. */
-function isLoggedIn({ headers }) {
-  const [, token] =
-    /^Bearer (.+)$/i.exec(headers.authorization ?? '') ??
-    COOKIE_VALUE.exec(headers.cookie ?? '') ??
-    [];
-  return token !== undefined && isSession(token);
-}
+/**
+ * An encrypted connection has a cookie of its own, which browsers never send without
+ * encryption (that is what __Host- means). It would also be in the way if ARGUS runs once
+ * with and once without encryption on the same computer.
+ */
+const cookieName = (req) =>
+  isEncrypted(req) ? '__Host-argus_session' : 'argus_session';
 
-const cookie = (token, seconds) =>
-  `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
+const cookie = (req, token, seconds) =>
+  `${cookieName(req)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}` +
+  (isEncrypted(req) ? '; Secure' : '');
+
+/** A browser has the session in a cookie, a program sends it in a header. */
+function isLoggedIn(req) {
+  const { authorization = '', cookie: cookies = '' } = req.headers;
+  const [, token] = /^Bearer (.+)$/i.exec(authorization) ?? [];
+  const start = `${cookieName(req)}=`;
+  const ours = cookies.split(/;\s*/).find((pair) => pair.startsWith(start));
+  return isSession(token ?? ours?.slice(start.length) ?? '');
+}
 
 const page = (message) => `<!doctype html>
 <html lang="en">
@@ -191,7 +201,7 @@ export function argusLoginPlugin() {
     if (req.method === 'POST' && (isPage || req.url === '/logout')) {
       if (admitSameSite(req, res)) return;
       if (req.url === '/logout') {
-        res.writeHead(204, { 'Set-Cookie': cookie('', 0) });
+        res.writeHead(204, { 'Set-Cookie': cookie(req, '', 0) });
         res.end();
         return;
       }
@@ -205,7 +215,7 @@ export function argusLoginPlugin() {
       res.writeHead(303, {
         // Back to the same address, which must not lead to another website (//example.org)
         Location: req.url.replace(/^[/\\]+/, '/'),
-        'Set-Cookie': cookie(newSession(), SESSION_SECONDS),
+        'Set-Cookie': cookie(req, newSession(), SESSION_SECONDS),
         'Cache-Control': 'no-store',
       });
       res.end();
