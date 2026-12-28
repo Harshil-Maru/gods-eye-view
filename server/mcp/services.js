@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createToolServices } from '../../src/tools/services.js';
+import { argusAuthorization } from '../providers/argusLogin.js';
 
 // Bundled data some sources read by module-relative URL.
 const BUNDLED_DATA = new URL('../../src/data/local_data/', import.meta.url);
@@ -15,7 +16,8 @@ export const DEFAULT_API_BASE = 'http://localhost:4173';
 /**
  * Resolve the sources' relative `/api/...` requests against `apiBase`, and
  * serve `file:` URLs inside the bundled data directory from disk, as a
- * browser would load those module-relative assets.
+ * browser would load those module-relative assets. The requests to `apiBase` log in
+ * there, if ARGUS has a password.
  */
 export function createApiFetch({
   apiBase = DEFAULT_API_BASE,
@@ -27,12 +29,12 @@ export function createApiFetch({
   return (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith('file:')) return readBundled(url);
-    return fetchImpl(
-      typeof input === 'string' && input.startsWith('/')
-        ? new URL(input, base)
-        : input,
-      init,
-    );
+    if (typeof input !== 'string' || !input.startsWith('/'))
+      return fetchImpl(input, init);
+    const headers = new Headers(init?.headers);
+    for (const [name, value] of Object.entries(argusAuthorization()))
+      headers.set(name, value);
+    return fetchImpl(new URL(input, base), { ...init, headers });
   };
 }
 

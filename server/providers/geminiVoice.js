@@ -18,12 +18,17 @@ import {
   pickSatellite,
   resolveVoiceCommand,
 } from '../../src/voice/voiceCommands.js';
+import { argusAuthorization } from './argusLogin.js';
+import { makeRateLimiter } from './common/rate-limit.js';
 import { logTrainingSample, hashSystemPrompt } from './finetuneLogger.js';
 
 const CACHE_DIR = path.join(process.cwd(), '.gev-cache');
 
 // Older orbits give a position that can be hundreds of kilometers off
 const MAX_ORBIT_AGE_DAYS = 14;
+// Gemini has a free quota and costs money after that. ARGUS itself has the same limit
+// (HOURLY_REQUESTS in its config/settings.py)
+const GEMINI_COMMANDS_PER_HOUR = 100;
 const ARGUS_URL = process.env.ARGUS_API_URL || 'http://127.0.0.1:8000';
 
 /** Satellites from the CelesTrak lists that this server has already loaded. */
@@ -93,7 +98,7 @@ async function calculatePasses(noradId, place) {
   try {
     const res = await fetch(`${ARGUS_URL}/satellite/overpass`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...argusAuthorization() },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         norad_id: noradId,
@@ -204,6 +209,10 @@ const SYSTEM_PROMPT_HASH = hashSystemPrompt(SYSTEM_INSTRUCTIONS);
  * Mounts /api/voice/gemini to execute voice commands without OpenAI.
  */
 export function geminiVoiceProxy() {
+  const mayAskGemini = makeRateLimiter({
+    windowMs: 60 * 60_000,
+    max: GEMINI_COMMANDS_PER_HOUR,
+  });
   const installMiddleware = (server) => {
     server.middlewares.use('/api/voice/gemini', async (req, res) => {
       const requestStartMs = Date.now();
@@ -272,6 +281,10 @@ export function geminiVoiceProxy() {
         let command = null;
         try {
           if (!apiKey) throw new Error('GEMINI_API_KEY is not set in .env');
+          if (!mayAskGemini('all'))
+            throw new Error(
+              `Gemini was asked ${GEMINI_COMMANDS_PER_HOUR} times in the last hour, which is the limit`,
+            );
           ({ answer: geminiData, model: usedModel } = await firstAnswer(
             candidateModels,
             askGemini,

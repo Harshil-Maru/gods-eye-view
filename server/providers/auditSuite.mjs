@@ -1,10 +1,14 @@
 // ARGUS Full Diagnostic & Latency Audit Suite
 import http from 'node:http';
+import { argusAuthorization, readPasswordHash } from './argusLogin.js';
+
+readPasswordHash();
 
 async function fetchJson(url, options = {}) {
   const t0 = performance.now();
+  const headers = { ...options.headers, ...argusAuthorization() };
   return new Promise((resolve) => {
-    const req = http.request(url, options, (res) => {
+    const req = http.request(url, { ...options, headers }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {

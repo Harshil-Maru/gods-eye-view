@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PassThrough } from 'node:stream';
 import { createLocalMcpServer } from '../../server/mcp/server.js';
+import { isSession } from '../../server/providers/argusLogin.js';
 import { createApiFetch } from '../../server/mcp/services.js';
 import { parseArgs, serveStdio } from '../../server/mcp/stdio.js';
 import { coreTools, toolsForSurface } from './index.js';
@@ -33,6 +34,33 @@ test('relative API requests resolve against the configured base', async () => {
     () => createApiFetch({ apiBase: 'file:///etc' }),
     /http\(s\) URL/,
   );
+});
+
+test('requests to the app log in there, requests to a source do not', async (t) => {
+  const { ARGUS_PASSWORD_HASH: before } = process.env;
+  t.after(() => {
+    if (before === undefined) delete process.env.ARGUS_PASSWORD_HASH;
+    else process.env.ARGUS_PASSWORD_HASH = before;
+  });
+  const seen = [];
+  const apiFetch = createApiFetch({
+    fetchImpl: async (_url, init) => {
+      const headers = new Headers(init?.headers);
+      const token = headers.get('authorization')?.replace('Bearer ', '');
+      seen.push([headers.get('accept'), token && isSession(token)]);
+    },
+  });
+  const init = { headers: { Accept: 'application/json' } };
+  process.env.ARGUS_PASSWORD_HASH = `${'0'.repeat(32)}:${'0'.repeat(64)}`;
+  await apiFetch('/api/launches', init);
+  await apiFetch('https://earthquake.usgs.gov/feed.geojson', init);
+  process.env.ARGUS_PASSWORD_HASH = '';
+  await apiFetch('/api/launches');
+  assert.deepEqual(seen, [
+    ['application/json', true],
+    ['application/json', undefined],
+    [null, undefined],
+  ]);
 });
 
 test('the stdio server answers newline-delimited requests using only its data sources', async () => {

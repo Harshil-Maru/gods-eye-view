@@ -192,6 +192,12 @@ export const argusClient = {
     }
   },
 
+  /** Ends the session of this browser. After that the page is the login page. */
+  async logOut() {
+    await fetch('/logout', { method: 'POST' });
+    window.location.reload();
+  },
+
   /**
    * What ARGUS has stored about a satellite over time: orbits, changed values, analyses.
    * @param {number|string} noradId

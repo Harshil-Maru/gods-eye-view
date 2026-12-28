@@ -12,7 +12,9 @@ npm run build:panel   # the in-conversation globe; rerun after app changes
 npm run dev           # http://localhost:4173, keep it running
 ```
 
-The MCP server reads from this app.
+The MCP server reads from this app. As a part of ARGUS the app has a password. The
+MCP server finds its hash in the `.env` file of ARGUS and logs in by itself, so start
+the client again after you set a new password.
 
 ## 2. Add the server to a client
 

@@ -1,8 +1,10 @@
+import { argusAuthorization } from './argusLogin.js';
+
 /**
  * Vite plugin: ARGUS Satellite Intelligence Proxy.
  *
  * Forwards requests from /api/argus/* to the local ARGUS Python FastAPI backend
- * (http://127.0.0.1:8000/*).
+ * (http://127.0.0.1:8000/*), and logs in there.
  *
  * Provides graceful degradation when the Python API server is offline.
  *
@@ -31,6 +33,7 @@ export function argusProxy() {
           headers: {
             Accept: 'application/json',
             'Content-Type': req.headers['content-type'] || 'application/json',
+            ...argusAuthorization(),
           },
           // Longer than the browser waits, so that the browser decides (argusClient.js)
           signal: AbortSignal.timeout(180000),
@@ -42,13 +45,21 @@ export function argusProxy() {
 
         const response = await fetch(target, fetchOptions);
         const responseText = await response.text();
+        // The person is logged in here, so the two programs know different passwords
+        const isOutdated = response.status === 401 && subPath !== 'login';
 
         res.writeHead(response.status, {
           'Content-Type':
             response.headers.get('content-type') || 'application/json',
-          'Access-Control-Allow-Origin': '*',
         });
-        res.end(responseText);
+        res.end(
+          isOutdated
+            ? JSON.stringify({
+                error:
+                  'ARGUS has a new password. Close ARGUS and start it again.',
+              })
+            : responseText,
+        );
       } catch (error) {
         // Graceful degradation when ARGUS Python server is not yet running
         const isOffline =
@@ -64,10 +75,7 @@ export function argusProxy() {
             : undefined,
         });
 
-        res.writeHead(status, {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-        });
+        res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(payload);
       }
     });

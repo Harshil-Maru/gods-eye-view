@@ -51,6 +51,22 @@ test('a failure is not shown as an empty answer', async (t) => {
   }
 });
 
+test('logging out ends the session and shows the login page', async (t) => {
+  const { window } = globalThis;
+  t.after(() => {
+    globalThis.window = window;
+  });
+  const reload = t.mock.fn();
+  globalThis.window = { location: { reload } };
+  answer(t, 200, '');
+  await argusClient.logOut();
+  assert.deepEqual(globalThis.fetch.mock.calls[0].arguments, [
+    '/logout',
+    { method: 'POST' },
+  ]);
+  assert.equal(reload.mock.callCount(), 1);
+});
+
 test('an answer that takes too long says so', async (t) => {
   t.mock.method(console, 'error', () => {});
   t.mock.method(globalThis, 'fetch', async () => {

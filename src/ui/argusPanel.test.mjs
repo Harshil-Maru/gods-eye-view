@@ -554,8 +554,12 @@ test('the panel shows whether ARGUS is running and what it has stored', async (t
   t.mock.method(argusClient, 'getStatus', async () => ({
     status: { satellites: 17276, orbits: 84698, newest_orbit: null },
   }));
+  const { mock } = t.mock.method(argusClient, 'logOut', async () => {});
   const element = await panelFor(t, ISS);
   assert.equal(element('#argus-status').textContent, 'ARGUS ONLINE');
+  assert.equal(element('#argus-log-out').hidden, false);
+  element('#argus-log-out').listeners.click();
+  assert.equal(mock.callCount(), 1);
   assert.match(
     element('#argus-numbers').textContent,
     /17,276 satellites and 84,698 orbits/,
@@ -570,6 +574,7 @@ test('the panel says why ARGUS is offline', async (t) => {
   assert.equal(element('#argus-status').textContent, 'ARGUS OFFLINE');
   assert.equal(element('#argus-status').dataset.state, 'offline');
   assert.equal(element('#argus-numbers').textContent, 'ARGUS is not running.');
+  assert.equal(element('#argus-log-out').hidden, true);
 });
 
 test('every value shows its source, age and confidence', async (t) => {

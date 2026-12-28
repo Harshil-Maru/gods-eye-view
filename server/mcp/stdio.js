@@ -11,6 +11,7 @@
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseErrorResponse } from '../../src/tools/mcp/index.js';
+import { readPasswordHash } from '../providers/argusLogin.js';
 import { sharedPanelKey } from './panelKey.js';
 import { createLocalMcpServer } from './server.js';
 import { DEFAULT_API_BASE } from './services.js';
@@ -93,6 +94,7 @@ export function parseArgs(argv) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  readPasswordHash(); // to log in to the server at the API base
   try {
     const options = parseArgs(process.argv.slice(2));
     console.error(

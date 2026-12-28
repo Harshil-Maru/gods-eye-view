@@ -95,6 +95,10 @@
   color: #f87171;
 }
 
+#argus-log-out {
+  flex: none;
+}
+
 /* Question box */
 #argus-search-input,
 #argus-poi-select {

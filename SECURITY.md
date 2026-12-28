@@ -59,6 +59,15 @@ its ignored `pinokio/ENVIRONMENT` instead, with app values and blanks taking
 precedence over inherited global values. An absent server key retains the
 browser-key fallback for existing single-key setups.
 
+## Login (as a part of ARGUS)
+
+This copy of God's Eye View belongs to ARGUS. When the `.env` file in the folder above has an `ARGUS_PASSWORD_HASH` (`python scripts/set_password.py` in ARGUS writes it), the dev and preview servers answer nothing without a login: no page, no `/api` route, no source file and not `/mcp` (`server/providers/argusLogin.js`). Without it there is no login, as in the original project.
+
+- **One password, no user names.** Only a salted scrypt hash is stored. Ten attempts in ten minutes are allowed for each address.
+- **A session is signed, not stored.** It holds the time at which it ends and a signature made with the hash, so a new password ends every session. The browser keeps it for 30 days in an `HttpOnly`, `SameSite=Lax` cookie. Logging out deletes that cookie; a copy of it would stay valid until it ends.
+- **Programs** send the same token as `Authorization: Bearer …`. ARGUS gives it for the password (`POST /login` of its API). The server itself uses such tokens for the ARGUS API, valid for one minute.
+- **Not covered:** the connection is not encrypted, so do not use the login over a network without HTTPS in front of it. Any program that can read `.env` can make a session.
+
 ## Server-side proxy hardening
 
 The data proxies under `server/providers/` are written so the browser cannot turn the server into an open relay:

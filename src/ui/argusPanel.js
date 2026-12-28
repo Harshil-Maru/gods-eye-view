@@ -94,7 +94,10 @@ const MARKUP = `
         <strong id="argus-status" data-state="unknown">CONNECTING…</strong>
         <span id="argus-weather-badge">SW: Loading...</span>
       </div>
-      <div id="argus-numbers" class="argus-note"></div>
+      <div class="argus-row">
+        <span id="argus-numbers" class="argus-note"></span>
+        <button id="argus-log-out" type="button" class="argus-chip" hidden>LOG OUT</button>
+      </div>
     </div>
 
     <div class="argus-card">
@@ -238,6 +241,7 @@ export function createArgusPanel({
     if (destroyed) return;
     show('status', status ? 'ARGUS ONLINE' : 'ARGUS OFFLINE');
     element('status').dataset.state = status ? 'online' : 'offline';
+    element('log-out').hidden = !status;
     show(
       'numbers',
       status
@@ -521,6 +525,7 @@ export function createArgusPanel({
   element('scan-btn').addEventListener('click', () =>
     ask(`Satellites over ${element('poi-select').value}`),
   );
+  element('log-out').addEventListener('click', argusClient.logOut);
 
   container.addEventListener('click', ({ target }) => {
     const button = target.closest?.('[data-norad], [data-question]');
