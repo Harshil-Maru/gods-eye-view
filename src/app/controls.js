@@ -40,12 +40,12 @@ export function createApplicationControls({
   });
   defer(() => cockpitCloudEffects?.destroy());
 
-  // If no share link state, start at the full globe view
+  // If no share link state, start at the full globe view, above India
   if (!styleManager.hasShareState) {
     loaderStatus.textContent = 'Initializing globe view...';
     // Set the camera to a full-earth globe view immediately (no animation)
     viewer.camera.setView({
-      destination: Cesium.Cartesian3.fromDegrees(0, 20, GLOBE_VIEW.heightM),
+      destination: Cesium.Cartesian3.fromDegrees(78, 20, GLOBE_VIEW.heightM),
       orientation: {
         heading: 0,
         pitch: Cesium.Math.toRadians(GLOBE_VIEW.pitchDeg),

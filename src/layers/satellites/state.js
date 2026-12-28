@@ -1,14 +1,19 @@
 import * as Cesium from 'cesium';
 
 export function createState({ services }) {
-  const { setOverlayEntries, setOverlaySourceVisible, clearOverlaySource } =
-    services.overlays;
+  const {
+    setOverlayEntries,
+    setOverlaySourceVisible,
+    clearOverlaySource,
+    hitTestWorldOverlay,
+  } = services.overlays;
   const state = {};
 
   state.DEFAULT_OVERLAY_HOST = Object.freeze({
     setEntries: setOverlayEntries,
     setVisible: setOverlaySourceVisible,
     clearSource: clearOverlaySource,
+    hitTest: hitTestWorldOverlay,
   });
 
   state._overlayHost = state.DEFAULT_OVERLAY_HOST;

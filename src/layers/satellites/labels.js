@@ -1,5 +1,6 @@
 import {
   ISS_NORAD,
+  NAMED_SATELLITES,
   DOCKED_SCAN_INTERVAL_MS,
   DOCKED_COMPANION_RADIUS_M,
   ISS_OVERLAY_SOURCE_ID,
@@ -7,24 +8,24 @@ import {
 } from './policy.js';
 
 export function createLabels({ state: layerState, services, parts, source }) {
-  /** Build the persistent ISS ambient label from the cached point position. */
+  /** Build the persistent label of a well-known satellite from its cached point position. */
 
-  function createIssOverlayEntry(position) {
+  function createIssOverlayEntry(position, noradId = ISS_NORAD, title = 'ISS') {
     return {
-      id: String(ISS_NORAD),
+      id: String(noradId),
       position,
       variant: 'label',
-      title: 'ISS',
-      accent: '#ff4444',
+      title,
+      accent: '#58e0f0',
       priority: 1000,
       collisionGroup: 'ambient-label',
       paintLane: 'ambient-label',
-      interactive: false,
+      interactive: true,
       distanceScale: {
         near: 1_000_000,
         nearValue: 1,
         far: 30_000_000,
-        farValue: 0.4,
+        farValue: 0.8,
       },
       gapPx: 14,
       verticalOnly: true,
@@ -35,10 +36,10 @@ export function createLabels({ state: layerState, services, parts, source }) {
     };
   }
 
-  /** Cached ISS point only; never performs a fresh SGP4 propagation. */
+  /** Cached point only; never performs a fresh SGP4 propagation. */
 
-  function _issDisplayCached() {
-    return layerState._points.get(ISS_NORAD)?.position || null;
+  function _issDisplayCached(noradId = ISS_NORAD) {
+    return layerState._points.get(noradId)?.position || null;
   }
 
   /**
@@ -90,27 +91,32 @@ export function createLabels({ state: layerState, services, parts, source }) {
     return names.sort();
   }
 
-  /** Keep persistent ISS text mutually exclusive with the tracked host card. */
+  /** Keep the persistent names mutually exclusive with the tracked host card. */
 
   function _syncIssOverlay() {
-    // Hidden when ISS is the tracked subject, and equally when ISS is DOCKED to
+    // Hidden when it is the tracked subject, and equally when it is DOCKED to
     // whatever is tracked: its ambient label would otherwise sit underneath the
-    // tracked card at the same position.
-    const visible =
-      layerState._enabled &&
-      layerState._params.showOrbits &&
-      layerState._trackedNorad !== ISS_NORAD &&
-      !layerState._dockedCompanions.has(ISS_NORAD) &&
-      layerState._catalog.has(ISS_NORAD) &&
-      _issDisplayCached();
-    if (!visible) {
+    // tracked card at the same position. A scan hides what it did not find.
+    const shown = NAMED_SATELLITES.filter(
+      ([noradId]) =>
+        layerState._enabled &&
+        layerState._params.showOrbits &&
+        layerState._trackedNorad !== noradId &&
+        !layerState._dockedCompanions.has(noradId) &&
+        (layerState._isolatedNorads?.has(noradId) ?? true) &&
+        layerState._catalog.has(noradId) &&
+        _issDisplayCached(noradId),
+    );
+    if (shown.length === 0) {
       layerState._overlayHost.clearSource(ISS_OVERLAY_SOURCE_ID);
       layerState._overlayHost.setVisible(ISS_OVERLAY_SOURCE_ID, false);
       return;
     }
     layerState._overlayHost.setEntries(
       ISS_OVERLAY_SOURCE_ID,
-      [createIssOverlayEntry(_issDisplayCached)],
+      shown.map(([noradId, title]) =>
+        createIssOverlayEntry(() => _issDisplayCached(noradId), noradId, title),
+      ),
       ISS_OVERLAY_SOURCE_OPTIONS,
     );
     layerState._overlayHost.setVisible(ISS_OVERLAY_SOURCE_ID, true);

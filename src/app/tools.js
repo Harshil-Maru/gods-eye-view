@@ -4,7 +4,8 @@ import { initDrawTool } from '../annotations/drawTool.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { initGevVoiceCommands } from '../voice/gevRealtime.js';
-import { installViews, isEmbeddedInline } from './embed.js';
+import { installViews, isEmbedded, isEmbeddedInline } from './embed.js';
+import { createGlobeShell } from '../ui/globeShell.js';
 import { installScopeMask, destroyScopeMask } from '../scopeMask.js';
 import {
   installRenderGovernor,
@@ -188,5 +189,15 @@ export function createApplicationTools({
       signal,
     }),
   );
+  // The screen people see first. Everything it opens was built above
+  const globeShell = isEmbedded()
+    ? null
+    : createGlobeShell({
+        styleManager,
+        dataManager,
+        getArgusPanel: () => data.presentation.panel.argusPanel,
+      });
+  defer(() => globeShell?.destroy());
+  debug.globeShell = globeShell;
   return { sceneDirector, annotations, voiceCommands };
 }

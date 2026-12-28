@@ -17,8 +17,8 @@ const FEWEST_POINTS = 3;
 const GAP = 10;
 
 const CURVES = [
-  { key: 'height_km', title: 'MEAN HEIGHT, KM', unit: ' km', least: 0.2 },
-  { key: 'tilt_deg', title: 'TILT TO THE EQUATOR, °', unit: '°', least: 0.02 },
+  { key: 'height_km', title: 'Mean height, km', unit: ' km', least: 0.2 },
+  { key: 'tilt_deg', title: 'Tilt to the equator, °', unit: '°', least: 0.02 },
 ];
 
 /** Round numbers for the axis, and how many decimals they need. */

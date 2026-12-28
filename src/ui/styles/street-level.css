@@ -186,7 +186,7 @@ button.sl-status:focus-visible {
 /* ── Errors ──────────────────────────────────────────────────────────────── */
 .sl-error {
   font-family: var(--font-sans);
-  font-size: 0.72rem;
+  font-size: max(0.72rem, var(--smallest-text, 0px));
   line-height: 1.4;
   color: #ff8a80;
 }
@@ -480,7 +480,9 @@ button.sl-status:focus-visible {
 /* A dragged window keeps its natural height, so bound it to the viewport:
    the rail's max-height: 100% does not bind an auto-height parent.
    Id-qualified to outrank that rule. */
-#right-context-rail > #street-level-panel.panel-floating > .street-level-panel-inner {
+#right-context-rail
+  > #street-level-panel.panel-floating
+  > .street-level-panel-inner {
   max-height: calc(100vh - 12px);
   overflow-y: auto;
 }
@@ -553,7 +555,7 @@ button.sl-status:focus-visible {
 }
 
 .sl-viewer-wrap-expanded .sl-image-meta {
-  font-size: 0.66rem;
+  font-size: max(0.66rem, var(--smallest-text, 0px));
   padding: 10px 14px;
 }
 
@@ -563,7 +565,7 @@ button.sl-status:focus-visible {
 
 .sl-viewer-wrap-expanded .sl-viewer-tools .scene-btn {
   padding: 8px 14px;
-  font-size: 0.7rem;
+  font-size: max(0.7rem, var(--smallest-text, 0px));
   letter-spacing: 0.12em;
   color: var(--text-primary);
   border-color: rgba(0, 212, 255, 0.6);

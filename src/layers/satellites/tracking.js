@@ -370,13 +370,18 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Class leads the detail block: it is what tells the operator WHAT they are
     // looking at, and it stays readable under the IR styles that flatten the
     // dot colors to a single channel (the card is painted above post-FX).
-    const details = [
-      satelliteClassLabel(sat?.group, {
-        isIss: layerState._trackedNorad === ISS_NORAD,
-      }),
-      detail,
-      ...(argus?.lines ?? []),
-    ];
+    // The globe view has a card with all of this, so there the name is enough.
+    const hasCard =
+      globalThis.document?.body?.classList?.contains?.('globe-view') === true;
+    const details = hasCard
+      ? []
+      : [
+          satelliteClassLabel(sat?.group, {
+            isIss: layerState._trackedNorad === ISS_NORAD,
+          }),
+          detail,
+          ...(argus?.lines ?? []),
+        ];
     // Docked companions are consolidated onto the tracked card as SECONDARY info
     // instead of competing with it as separate ambient labels. Identities are
     // preserved: the catalog is untouched and every companion returns to its own
@@ -412,7 +417,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
    */
   function _argusCard(argus) {
     const lines = [
-      `ARGUS DNA · ${argus.object_type || 'Type N/A'} · ${argus.country || 'Country N/A'}`,
+      `Owner: ${argus.country_name || argus.country || 'not known'}`,
       `Mission: ${missionText(argus)}`,
       `Orbit check: ${orbitCheckText(argus)}`,
     ];
@@ -444,48 +449,53 @@ export function createTracking({ state: layerState, services, parts, source }) {
     let sat = layerState._catalog.get(noradId);
     if (!sat) {
       const intent = layerState._trackingIntentGeneration;
-      return argusClient.getDna(noradId).then((dna) => {
-        if (intent !== layerState._trackingIntentGeneration) return false;
-        if (!dna || !dna.tle) return false;
-        const tle1 = dna.tle.tle_line1?.value;
-        const tle2 = dna.tle.tle_line2?.value;
-        if (!tle1 || !tle2) return false;
-        const satrec = twoline2satrec(tle1, tle2);
-        if (!satrec || satrec.error !== 0) return false;
-        const now = new Date();
-        const pos = parts.orbits.propagatePosition(satrec, now);
-        if (!pos) return false;
-        const satName = dna.identity?.name?.value || `SAT-${noradId}`;
-        layerState._catalog.set(noradId, {
-          name: satName,
-          satrec,
-          group: 'argus',
-        });
-        if (!layerState._pointCollection && layerState._viewer) {
-          layerState._pointCollection = new Cesium.PointPrimitiveCollection();
-          layerState._viewer.scene.primitives.add(layerState._pointCollection);
-        }
-        if (layerState._pointCollection) {
-          const newPoint = layerState._pointCollection.add({
-            position: Cesium.Cartesian3.fromDegrees(
-              pos.longitude,
-              pos.latitude,
-              pos.altitude,
-            ),
-            pixelSize: 6,
-            color: Cesium.Color.fromCssColorString('#38bdf8'),
-            outlineColor: Cesium.Color.BLACK,
-            outlineWidth: 1,
-            scaleByDistance: new Cesium.NearFarScalar(1e6, 1.5, 2e7, 0.6),
-            id: noradId,
+      return argusClient
+        .getDna(noradId)
+        .then((dna) => {
+          if (intent !== layerState._trackingIntentGeneration) return false;
+          if (!dna || !dna.tle) return false;
+          const tle1 = dna.tle.tle_line1?.value;
+          const tle2 = dna.tle.tle_line2?.value;
+          if (!tle1 || !tle2) return false;
+          const satrec = twoline2satrec(tle1, tle2);
+          if (!satrec || satrec.error !== 0) return false;
+          const now = new Date();
+          const pos = parts.orbits.propagatePosition(satrec, now);
+          if (!pos) return false;
+          const satName = dna.identity?.name?.value || `SAT-${noradId}`;
+          layerState._catalog.set(noradId, {
+            name: satName,
+            satrec,
+            group: 'argus',
           });
-          layerState._points.set(noradId, newPoint);
-        }
-        return _trackSatellite(noradId, { origin });
-      }).catch((e) => {
-        console.warn('[Satellites] Dynamic tracking registration failed:', e);
-        return false;
-      });
+          if (!layerState._pointCollection && layerState._viewer) {
+            layerState._pointCollection = new Cesium.PointPrimitiveCollection();
+            layerState._viewer.scene.primitives.add(
+              layerState._pointCollection,
+            );
+          }
+          if (layerState._pointCollection) {
+            const newPoint = layerState._pointCollection.add({
+              position: Cesium.Cartesian3.fromDegrees(
+                pos.longitude,
+                pos.latitude,
+                pos.altitude,
+              ),
+              pixelSize: 6,
+              color: Cesium.Color.fromCssColorString('#38bdf8'),
+              outlineColor: Cesium.Color.BLACK,
+              outlineWidth: 1,
+              scaleByDistance: new Cesium.NearFarScalar(1e6, 1.5, 2e7, 0.6),
+              id: noradId,
+            });
+            layerState._points.set(noradId, newPoint);
+          }
+          return _trackSatellite(noradId, { origin });
+        })
+        .catch((e) => {
+          console.warn('[Satellites] Dynamic tracking registration failed:', e);
+          return false;
+        });
     }
 
     layerState._trackedNorad = noradId;
@@ -507,7 +517,9 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Falls back to the point primitive's 1s-throttled position if SGP4 fails.
     const positionProperty = new Cesium.CallbackProperty(() => {
       const pos = _getTrackedFramePosition();
-      return pos ? layerState._trackedFrameCartesian : (point?.position || Cesium.Cartesian3.ZERO);
+      return pos
+        ? layerState._trackedFrameCartesian
+        : point?.position || Cesium.Cartesian3.ZERO;
     }, false);
 
     const name = sat.name.trim();
@@ -554,7 +566,11 @@ export function createTracking({ state: layerState, services, parts, source }) {
 
     // Asynchronously enrich with ARGUS Satellite DNA & orbit check
     argusClient.getSummary(noradId).then((argus) => {
-      if (argus && layerState._trackedNorad === noradId && layerState._trackedEntity) {
+      if (
+        argus &&
+        layerState._trackedNorad === noradId &&
+        layerState._trackedEntity
+      ) {
         layerState._trackedEntity.gevArgusCard = _argusCard(argus);
         if (layerState._trackedEntity.point) {
           layerState._trackedEntity.point.color =

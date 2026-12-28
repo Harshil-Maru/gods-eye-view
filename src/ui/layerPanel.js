@@ -6,6 +6,7 @@ import { GUIDANCE_STATUSES } from '../loadingFeedback.js';
 import { keySetupRequirement } from '../keySetupCore.mjs';
 import { createWeatherPanel } from './weatherPanel.js';
 import { createArgusPanel } from './argusPanel.js';
+import { LAYER_MEANINGS } from './layerMeanings.js';
 const FEED_STATE_LABELS = Object.freeze({
   nominal: 'ON',
   loading: 'LOADING',
@@ -137,6 +138,10 @@ export class LayerPanel {
     this._recentImageryFactory = null;
     this._recentImageryPanel = null;
   }
+  /** The panel with the questions and answers, for the globe view. */
+  get argusPanel() {
+    return this._argusPanel ?? null;
+  }
   mount(container) {
     if (this._destroyed) return;
     this._releaseBindings();
@@ -149,7 +154,8 @@ export class LayerPanel {
       setLayerParams: this.setLayerParams,
     });
     this._argusPanel?.destroy();
-    const argusBody = container?.ownerDocument?.getElementById?.('argus-panel-body');
+    const argusBody =
+      container?.ownerDocument?.getElementById?.('argus-panel-body');
     if (argusBody) {
       this._argusPanel = createArgusPanel({
         container: argusBody,
@@ -160,18 +166,25 @@ export class LayerPanel {
           if (!noradId) return false;
           try {
             if (this.manager && !this.manager.isEnabled('satellites')) {
-              await this.manager.setEnabled('satellites', true, { origin: 'user' });
+              await this.manager.setEnabled('satellites', true, {
+                origin: 'user',
+              });
             }
             const satModule = this.manager?.layers?.get('satellites')?.module;
             return (
-              (await satModule?.trackSatellite?.(noradId, { origin: 'user' })) ??
-              false
+              (await satModule?.trackSatellite?.(noradId, {
+                origin: 'user',
+              })) ?? false
             );
           } catch (err) {
             console.warn('[ARGUS] onTrackSatellite error:', err);
             return false;
           }
         },
+        onStopTracking: () =>
+          this.manager?.layers
+            ?.get('satellites')
+            ?.module?.stopTracking?.({ origin: 'user' }),
         onFlyToLocation: (lat, lon, height = 1800000) => {
           const v = this.viewer || this.manager?.viewer;
           if (v && v.camera) {
@@ -255,6 +268,7 @@ export class LayerPanel {
       if (group && group !== previousGroup) {
         const heading = document.createElement('h3');
         heading.className = 'data-layer-group-heading';
+        heading.dataset.group = group;
         heading.textContent = group;
         this._toggleContainer.appendChild(heading);
       }
@@ -262,6 +276,7 @@ export class LayerPanel {
       const row = document.createElement('div');
       row.className = 'data-toggle-row';
       row.dataset.layerId = layer.id;
+      row.dataset.group = group;
 
       const topRow = document.createElement('div');
       topRow.className = 'data-toggle-top';
@@ -325,6 +340,12 @@ export class LayerPanel {
       bottomRow.textContent = this._buildMetaText(layer);
 
       row.appendChild(topRow);
+      if (LAYER_MEANINGS[layer.id]) {
+        const meaning = document.createElement('div');
+        meaning.className = 'data-toggle-meaning';
+        meaning.textContent = LAYER_MEANINGS[layer.id];
+        row.appendChild(meaning);
+      }
       row.appendChild(bottomRow);
 
       // Optional per-layer sub-controls (chips + color legend). The click

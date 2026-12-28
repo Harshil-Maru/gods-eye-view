@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { isPointerFree } from '../../data/inputOwnership.js';
+import { ISS_OVERLAY_SOURCE_ID } from './policy.js';
 
 export function createInteraction({
   state: layerState,
@@ -50,6 +51,19 @@ export function createInteraction({
       // A tool owns the pointer (src/data/inputOwnership.js): yield the click.
       if (!isPointerFree()) return;
       if (!layerState._enabled) return;
+      // The name of a satellite is easier to hit than its point
+      const named = layerState._overlayHost.hitTest?.(
+        click.position.x,
+        click.position.y,
+        { sourceId: ISS_OVERLAY_SOURCE_ID },
+      );
+      if (named) {
+        parts.tracking._cancelPendingTrackingRestore();
+        parts.tracking._trackSatellite(Number(named.entryId), {
+          origin: 'user',
+        });
+        return;
+      }
       const picked = viewer.scene.pick(click.position);
 
       if (picked) {

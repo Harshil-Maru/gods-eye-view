@@ -1,0 +1,1111 @@
+/* The globe view (src/ui/globeShell.js): the globe, one search bar, five switches, a menu.
+   Imported last: while it is on, it hides the chrome of the expert view and gives the
+   panels that it borrows one plain look. */
+#globe-shell,
+body.globe-view {
+  --globe-ink: #f3f7fa;
+  --globe-soft: #b3c1cc;
+  --globe-glass: rgba(13, 19, 25, 0.86);
+  --globe-edge: rgba(214, 234, 246, 0.16);
+  --globe-on: #58e0f0;
+  --globe-font: Saira, 'Segoe UI', sans-serif;
+}
+#globe-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  color: var(--globe-ink);
+  font: 16px/1.45 var(--globe-font);
+  pointer-events: none;
+}
+#globe-shell > *,
+#globe-dock > * {
+  pointer-events: auto;
+}
+#globe-shell [hidden],
+#globe-shell[hidden] {
+  display: none !important;
+}
+#globe-shell :is(h2, h3, p) {
+  margin: 0;
+}
+#globe-shell :where(button) {
+  cursor: pointer;
+}
+:where(
+  #globe-shell > button,
+  #globe-shell .globe-x,
+  #globe-bar button,
+  #globe-switches button,
+  #globe-ideas button,
+  #globe-menu-groups button,
+  #globe-drawer-switch
+) {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+#globe-shell :focus-visible:not([tabindex='-1']) {
+  outline: 2px solid var(--globe-on) !important;
+  outline-offset: 2px;
+}
+#globe-shell .globe-glass {
+  border: 1px solid var(--globe-edge);
+  background: var(--globe-glass);
+  backdrop-filter: blur(14px);
+}
+#globe-shell .globe-x {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  color: var(--globe-soft);
+  font-size: 24px;
+  line-height: 1;
+  text-align: center;
+}
+
+/* ── Corners ── */
+#globe-brand {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+}
+#globe-brand img {
+  width: 44px;
+}
+#globe-shell > #globe-menu-button {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  font-weight: 500;
+}
+
+/* ── Search bar and switches ── */
+#globe-dock {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  display: grid;
+  gap: 10px;
+  width: min(660px, 100% - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+#globe-dock > * {
+  min-width: 0;
+}
+@media (width > 760px) {
+  body.globe-drawer-open #globe-dock {
+    left: calc(50% - 202px);
+    width: min(660px, 100% - 440px);
+  }
+}
+#globe-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 60px;
+  padding: 0 8px 0 22px;
+  border-radius: 30px;
+}
+#globe-bar:focus-within {
+  border-color: var(--globe-on);
+}
+#globe-bar svg {
+  flex: none;
+  width: 22px;
+  color: var(--globe-soft);
+}
+#globe-question {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0 !important;
+  background: none;
+  color: var(--globe-ink);
+  font: inherit;
+  font-size: 18px;
+}
+/* The frame of the whole bar shows the focus */
+#globe-shell #globe-bar #globe-question:focus-visible {
+  outline: 0 !important;
+}
+#globe-question::placeholder {
+  color: var(--globe-soft);
+  opacity: 1;
+}
+#globe-bar button {
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 22px;
+  background: var(--globe-ink);
+  color: #0a1016;
+  font-weight: 600;
+}
+#globe-switches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  margin-inline: auto;
+  border-radius: 22px;
+  background: rgba(13, 19, 25, 0.62);
+  pointer-events: none;
+}
+#globe-switches button {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  color: var(--globe-soft);
+  font-weight: 500;
+  text-shadow: 0 0 6px #000;
+  pointer-events: auto;
+}
+#globe-shell #globe-switches button {
+  box-shadow: none;
+}
+#globe-switches button:hover {
+  color: var(--globe-ink);
+}
+#globe-switches [aria-pressed='true'] {
+  background: rgba(10, 40, 48, 0.8);
+  color: var(--globe-on);
+}
+#globe-switches .globe-problem {
+  color: #ffd27a;
+}
+#globe-shell #globe-hint {
+  width: fit-content;
+  min-height: 24px;
+  margin: -6px auto 0;
+  color: var(--globe-soft);
+  font-size: 14px;
+  text-align: center;
+  text-shadow:
+    0 0 6px #000,
+    0 0 3px #000;
+  pointer-events: none;
+}
+#globe-hint:not(:empty) {
+  padding: 1px 12px;
+  border-radius: 12px;
+  background: rgba(13, 19, 25, 0.62);
+}
+#globe-ideas {
+  overflow: hidden;
+  border-radius: 20px;
+}
+#globe-ideas button {
+  display: block;
+  width: 100%;
+  padding: 12px 22px;
+  border-top: 1px solid var(--globe-edge);
+  font-weight: 500;
+}
+#globe-ideas button:first-child {
+  border-top: 0;
+}
+#globe-ideas button:hover {
+  background: rgba(214, 234, 246, 0.08);
+}
+:is(#globe-ideas, #globe-menu) small {
+  display: block;
+  color: var(--globe-soft);
+  font-size: 14px;
+  font-weight: 400;
+}
+#globe-reply {
+  position: relative;
+  padding: 16px 12px 16px 22px;
+  border-radius: 20px;
+}
+#globe-reply:not(:has(#argus-answer:not([hidden]))):not(
+    :has(#argus-scan-controls:not([hidden]))
+  ),
+#globe-ideas:not([hidden]) + #globe-reply {
+  display: none;
+}
+#globe-reply .argus-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+}
+
+#globe-reply #argus-answer {
+  max-height: 26vh;
+}
+/* The list comes back when the satellite is closed */
+body.globe-card-open #globe-reply {
+  display: none;
+}
+/* The card already says all of it */
+#globe-reply:has([data-kind='satellite']):not(
+    :has(#argus-scan-controls:not([hidden]))
+  ) {
+  display: none;
+}
+
+/* ── The satellite ── */
+#globe-card,
+#globe-drawer {
+  position: absolute;
+  right: 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(214, 234, 246, 0.3) transparent;
+}
+#globe-card {
+  top: 50%;
+  width: 312px;
+  max-height: calc(100% - 180px);
+  padding: 22px;
+  transform: translateY(-50%);
+}
+#globe-shell .argus-only-expert {
+  display: none;
+}
+
+/* ── The drawer ── */
+#globe-drawer {
+  top: 76px;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, 100% - 48px);
+  overflow: hidden;
+}
+#globe-drawer header {
+  flex: none;
+  padding: 20px 56px 14px 22px;
+  border-bottom: 1px solid var(--globe-edge);
+}
+#globe-drawer h2 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  outline: 0 !important;
+}
+#globe-drawer-text,
+#globe-drawer-note {
+  color: var(--globe-soft);
+  font-size: 15px;
+}
+#globe-drawer-note:not(:empty) {
+  margin-top: 8px;
+  color: #ffd27a;
+}
+#globe-drawer-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 6px;
+  border: 0;
+  background: none;
+  font-weight: 500 !important;
+}
+#globe-drawer-switch::before {
+  width: 40px;
+  height: 24px;
+  border-radius: 12px;
+  background:
+    radial-gradient(
+      circle at 12px 12px,
+      var(--globe-soft) 8px,
+      transparent 9px
+    ),
+    rgba(214, 234, 246, 0.16);
+  content: '';
+}
+#globe-drawer-switch[aria-checked='true']::before {
+  background:
+    radial-gradient(circle at 28px 12px, #04161a 8px, transparent 9px),
+    var(--globe-on);
+}
+#globe-drawer-switch[aria-busy='true'] {
+  opacity: 0.6;
+}
+#globe-drawer-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px 18px 20px 22px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(214, 234, 246, 0.3) transparent;
+}
+#globe-drawer-body .argus-card {
+  gap: 10px;
+}
+
+/* ── The menu ── */
+#globe-menu {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  padding: 72px max(24px, calc(50% - 520px)) 40px;
+  overflow: auto;
+  background: rgba(3, 6, 10, 0.95);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(214, 234, 246, 0.3) transparent;
+}
+#globe-menu h2 {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.05;
+}
+#globe-menu h3 {
+  grid-column: 1 / -1;
+  margin-top: 28px;
+  color: var(--globe-on);
+  font-size: 16px;
+  font-weight: 500;
+}
+#globe-menu section {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0 32px;
+}
+#globe-menu section button {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--globe-edge);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+#globe-menu section button:hover {
+  color: var(--globe-on);
+}
+#globe-menu > .globe-x {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  width: auto;
+  padding: 0 18px;
+  background: rgba(3, 6, 10, 0.95);
+  color: var(--globe-ink);
+  font-size: 16px;
+}
+#globe-menu-state {
+  margin-top: 32px;
+}
+#globe-menu-state .argus-card {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+/* ── What the globe view hides ── */
+body.globe-view
+  :is(
+    #title-bar,
+    #style-indicator,
+    #top-center-actions,
+    #intel-hud,
+    #left-panel-stack,
+    #right-context-rail,
+    #command-dock,
+    #pp-toggles:not(#globe-drawer *),
+    #gev-voice-control:not(#globe-drawer *)
+  ) {
+  display: none !important;
+}
+body:is(.ui-clean-view, .recording-mode, .scene-playback-mode, .cockpit-mode)
+  #globe-shell {
+  display: none !important;
+}
+
+/* ── What stays: messages and the names of the map sources ── */
+body.globe-view:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
+  bottom: 8px;
+  left: 12px;
+  z-index: 139;
+  max-width: calc(50vw - 350px);
+  font-size: 11px;
+}
+body.globe-view.globe-drawer-open:not(.ui-clean-view):not(.recording-mode)
+  #cesium-credits {
+  max-width: 270px;
+}
+body.globe-view
+  :is(#toast, #global-loading-status, #traffic-sync-chip, #cctv-sync-chip) {
+  border: 1px solid var(--globe-edge);
+  border-radius: 22px;
+  background: var(--globe-glass);
+  color: var(--globe-ink);
+  font-family: var(--globe-font);
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow: none;
+}
+body.globe-view
+  :is(#global-loading-status, #traffic-sync-chip, #cctv-sync-chip)
+  * {
+  color: inherit;
+  letter-spacing: 0;
+}
+body.globe-view :is(#global-loading-status, #toast) {
+  top: 20px;
+  bottom: auto;
+}
+
+/* ── The borrowed panels ──
+   They come with the frames, the capitals and the small type of the expert view. Here the
+   drawer is the frame, and everything inside it follows one simple look. */
+:root {
+  --smallest-text: 11px;
+}
+body.globe-view {
+  --smallest-text: 14px;
+}
+body.cockpit-mode {
+  --smallest-text: 9px;
+}
+#globe-drawer-body
+  > :is(
+    .panel-collapsible,
+    .dock-popover-content,
+    #pp-toggles,
+    #scene-panel,
+    #gev-voice-control
+  ) {
+  position: static !important;
+  display: flex !important;
+  flex: none !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+  pointer-events: auto !important;
+  backdrop-filter: none !important;
+  clip-path: none !important;
+  animation: none !important;
+}
+#globe-drawer-body > .panel-collapsible[hidden] {
+  display: none !important;
+}
+#globe-drawer-body > .panel-collapsible > *,
+#globe-drawer-body [data-rail-scroller],
+#globe-drawer-body .data-toggle-list {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  clip-path: none !important;
+}
+#globe-drawer-body
+  :is(
+    .panel-glow,
+    .panel-header,
+    .panel-collapse-btn,
+    .dock-pin-btn,
+    .drag-handle,
+    .globe-other-group
+  ) {
+  display: none !important;
+}
+#globe-drawer-body > .panel-collapsible > ::before,
+#globe-drawer-body > .panel-collapsible > ::after,
+#globe-drawer-body > .panel-collapsible::before,
+#globe-drawer-body > .panel-collapsible::after {
+  display: none !important;
+}
+#globe-drawer-body
+  > :not(.argus-card)
+  *:not(.material-symbols-outlined, .btn-icon, .data-icon, svg *) {
+  font-family: var(--globe-font) !important;
+  letter-spacing: 0 !important;
+  text-shadow: none !important;
+  text-transform: none !important;
+}
+#globe-drawer-body
+  > :not(.argus-card)
+  :is(button, select, input:not([type='range'], [type='checkbox'])) {
+  min-height: 40px;
+  border-radius: 12px;
+  clip-path: none;
+}
+#globe-drawer-body > :not(.argus-card) :is(select, input[type='text']) {
+  color: var(--globe-ink);
+  font-size: 15px;
+}
+#globe-drawer-body :is(p, div, span, small, output, strong) {
+  line-height: 1.4;
+}
+/* Text that is almost invisible in the expert view */
+#globe-drawer-body {
+  --text-dim: var(--globe-soft);
+}
+#globe-drawer-body
+  :is(
+    #cctv-meta,
+    #cctv-summary,
+    .cctv-summary-label,
+    .scene-shot-meta,
+    .map-source-heading,
+    .radio-privacy,
+    .sdr-radio-card p,
+    #radio-station-meta,
+    .space-mission-roster-header span,
+    .space-mission-roster-item span,
+    #gev-voice-detail,
+    .data-toggle-row span,
+    .data-toggle-row small,
+    .btn-label,
+    .pp-label
+  ) {
+  color: var(--globe-soft);
+}
+#globe-drawer-body
+  :is(.active, [aria-pressed='true'])
+  :is(.btn-label, .pp-label) {
+  color: var(--globe-on);
+}
+#globe-drawer-body .data-name {
+  color: var(--globe-ink) !important;
+}
+#globe-drawer-body > :not(.argus-card) :is(button, [role='listitem'], li) {
+  height: auto;
+  max-height: none;
+}
+#globe-drawer-body
+  > :not(.argus-card)
+  button:not([aria-pressed='true'], .active) {
+  color: var(--globe-ink);
+}
+#globe-drawer-body > :not(.argus-card) button:disabled {
+  opacity: 0.55;
+}
+
+/* The header of the drawer has these: the title, the switch, the choice of the view */
+#globe-drawer-body
+  :is(
+    .global-context-modes,
+    .context-mode-standby,
+    #cctv-enable-btn,
+    #radio-enable-btn,
+    #clean-view-toggle
+  ),
+#globe-drawer:not([data-view='radio']) #radio-panel,
+#globe-drawer[data-view='radio'] .cyber-panel-body > :not(#radio-panel) {
+  display: none !important;
+}
+/* The messages of the voice control float above the dock of the expert view */
+#globe-drawer-body
+  #gev-voice-control:not([data-status='error'])
+  .gev-voice-error-tray,
+#globe-drawer-body .gev-voice-help-tray {
+  display: none !important;
+}
+#globe-drawer-body #gev-voice-control > * {
+  position: static;
+  width: auto;
+  max-width: 100%;
+  transform: none;
+}
+#globe-drawer-body #gev-voice-control .gev-voice-card {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+#globe-drawer-body #gev-voice-button {
+  align-self: center;
+  min-width: 110px;
+}
+
+#globe-drawer-body .map-stack-chip-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#globe-drawer-body .map-stack-chip {
+  align-items: center;
+  font-size: 14px;
+}
+
+#globe-drawer-body #style-buttons {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 8px;
+  overflow: visible;
+}
+#globe-drawer-body .style-btn {
+  width: auto !important;
+  min-width: 0;
+}
+
+/* Places: the search field is always there */
+#globe-drawer-body .location-city-row {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 14px;
+}
+#globe-drawer-body .search-toggle-btn {
+  display: none;
+}
+#globe-drawer-body .location-search-wrap,
+#globe-drawer-body #location-search {
+  width: 100% !important;
+  max-width: none !important;
+  height: 44px !important;
+  padding: 0 14px !important;
+  border: 1px solid var(--globe-edge) !important;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05) !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+#globe-drawer-body .location-search-wrap {
+  padding: 0 !important;
+  border: 0 !important;
+}
+#globe-drawer-body :is(.location-pills, .poi-row-container) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: none;
+  overflow: visible;
+}
+/* The landmarks of the chosen city, below the cities */
+#globe-drawer-body .poi-row-container {
+  order: 1;
+  justify-content: flex-start;
+  max-height: none;
+  margin-top: 20px;
+  padding: 0;
+  overflow: visible;
+}
+#globe-drawer-body .poi-row-container::before {
+  content: 'Landmarks there';
+  flex: 1 0 100%;
+  color: var(--globe-on);
+  font-size: 15px;
+}
+#globe-drawer-body .poi-row-container:not(.expanded),
+#globe-drawer-body .poi-row-container:empty,
+#globe-drawer-body .location-bar-divider {
+  display: none;
+}
+
+/* Lists use the height of the drawer, with one scroll bar */
+#globe-drawer-body .space-mission-roster-list {
+  max-height: none !important;
+  overflow: visible !important;
+}
+#globe-drawer-body .scene-controls {
+  flex-wrap: wrap;
+}
+#globe-drawer-body #scene-select {
+  flex: 1 0 100%;
+}
+#globe-drawer-body .scene-controls .scene-btn {
+  flex: 1 1 auto;
+}
+/* These change only the text over the map of the expert view */
+#globe-drawer-body :is(#hud-toggle, #hud-layout-row, .cyber-sonar-control) {
+  display: none !important;
+}
+#globe-drawer-body .pp-toggle-btn .pp-icon {
+  color: #eef5fa;
+}
+/* The buttons to play them stay in sight */
+#globe-drawer-body #scene-shot-list {
+  max-height: 36vh;
+  overflow-y: auto;
+}
+#globe-drawer-body
+  :is(
+    #space-mission-roster,
+    .space-mission-roster,
+    .sdr-radio-card,
+    .cctv-calibration-block,
+    .radio-station-card,
+    .radio-tuner
+  ) {
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+#globe-drawer-body .space-mission-roster-item {
+  min-height: 56px;
+  padding-block: 8px;
+}
+#globe-drawer-body .space-mission-roster-focus-continuation {
+  display: none;
+}
+
+#globe-drawer-body :is(#military-awareness-panel, #military-awareness-panel *) {
+  max-height: none;
+  overflow: visible;
+}
+
+/* Weather: its history and settings */
+#globe-drawer-body #weather-panel :is(section, article, .rail-card) {
+  padding-inline: 0;
+  border-width: 0;
+  background: none;
+  box-shadow: none;
+}
+#globe-drawer-body #weather-panel * {
+  max-height: none;
+}
+
+/* New satellite photos: rows as high as the larger text needs */
+#globe-drawer-body .recent-imagery-readout {
+  gap: 12px;
+}
+#globe-drawer-body
+  .recent-imagery-readout
+  :is(.ri-actions-row, .ri-line, .ri-slot, .ri-slot-tag, .data-toggle-chip) {
+  height: auto;
+  line-height: 1.4;
+}
+#globe-drawer-body .recent-imagery-readout .ri-line,
+#globe-drawer-body .recent-imagery-readout .ri-notice-text {
+  white-space: normal;
+}
+#globe-drawer-body
+  .recent-imagery-readout
+  .ri-line:not(:has(:not(:empty))):empty,
+#globe-drawer-body
+  .recent-imagery-readout
+  .ri-notice:not(.has-action):has(.ri-notice-text:empty) {
+  display: none;
+}
+#globe-drawer-body
+  .recent-imagery-readout
+  .ri-notice.has-action
+  .ri-notice-text {
+  padding-right: 96px;
+}
+#globe-drawer-body .recent-imagery-readout .ri-zoom-in {
+  width: 88px;
+  min-height: 32px;
+}
+#globe-drawer-body .recent-imagery-readout .ri-strip {
+  height: auto;
+  min-height: 60px;
+}
+#globe-drawer-body .recent-imagery-readout .ri-card {
+  flex-basis: 124px;
+  height: auto;
+  grid-template-rows: 62px repeat(3, auto) auto;
+}
+#globe-drawer-body
+  .recent-imagery-readout
+  :is(.ri-card-date, .ri-card-sensor, .ri-card-cloud) {
+  line-height: 1.35;
+}
+#globe-drawer-body .recent-imagery-readout .ri-card-chips .data-toggle-chip {
+  height: auto;
+  min-height: 32px;
+}
+#globe-drawer-body .recent-imagery-readout .ri-selection {
+  grid-template-rows: auto;
+  row-gap: 8px;
+  padding: 0;
+  border: 0;
+}
+#globe-drawer-body .recent-imagery-readout .ri-slot {
+  grid-template-columns: 60px minmax(0, 1fr) 32px;
+}
+#globe-drawer-body .recent-imagery-readout .ri-unpin {
+  min-height: 32px;
+}
+/* Room for the buttons that are not needed now */
+#globe-drawer-body .recent-imagery-readout .is-reserved {
+  display: none;
+}
+#globe-drawer-body .recent-imagery-readout .ri-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  height: auto;
+}
+#globe-drawer-body .recent-imagery-readout .ri-opacity {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+#globe-drawer-body .recent-imagery-readout .ri-exports {
+  flex: 1 0 100%;
+}
+#globe-drawer-body
+  .recent-imagery-readout
+  .ri-exports
+  :is(.rail-card-actions, .data-toggle-chip) {
+  width: 100%;
+}
+
+/* Space mission: the facts and tables */
+#globe-drawer-body #space-mission-panel .mission-table-scroll {
+  overflow-x: auto;
+}
+
+/* Radio */
+#globe-drawer-body .radio-directory-row {
+  display: block;
+}
+#globe-drawer-body .radio-filter-label {
+  display: block;
+  margin-bottom: 4px;
+}
+#globe-drawer-body #radio-filter {
+  width: 100%;
+}
+#globe-drawer-body #radio-panel :is(div, label, p) {
+  min-width: 0;
+}
+#globe-drawer-body .radio-tuner-readout span:last-child {
+  display: none;
+}
+#globe-drawer-body
+  :is(.sdr-radio-actions, .sdr-mode-row, .cctv-controls, .scene-controls) {
+  flex-wrap: wrap;
+}
+
+/* Two buttons beside each other, so that nothing is cut */
+#globe-drawer-body .cctv-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#globe-drawer-body .cctv-controls > select {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+#globe-drawer-body .cctv-controls > :only-child {
+  grid-column: 1 / -1;
+}
+#globe-drawer-body #cctv-nearest-btn {
+  grid-column: 1 / -1;
+}
+
+#globe-drawer-help {
+  flex: none;
+  max-height: 50%;
+  padding: 14px 22px;
+  overflow-y: auto;
+  border-top: 1px solid var(--globe-edge);
+}
+#globe-drawer-help summary {
+  color: var(--globe-on);
+  cursor: pointer;
+}
+#globe-drawer-help dl {
+  margin: 10px 0 0;
+  font-size: 15px;
+}
+#globe-drawer-help dt {
+  margin-top: 10px;
+  font-weight: 500;
+}
+#globe-drawer-help dd {
+  margin: 0;
+  color: var(--globe-soft);
+}
+
+#globe-drawer-body #radio-panel {
+  position: static !important;
+  display: block !important;
+  width: 100% !important;
+  max-height: none !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  border: 0 !important;
+  background: none !important;
+}
+
+/* Layers */
+.data-toggle-meaning {
+  margin: 1px 0 2px 28px;
+  color: var(--globe-soft, #b3c1cc);
+  font-size: max(11px, var(--smallest-text, 0px));
+}
+#globe-drawer-body .data-layer-group-heading {
+  margin: 14px 0 4px;
+  padding: 0;
+  border: 0;
+  color: var(--globe-on);
+  font-size: 16px;
+  font-weight: 500;
+}
+#globe-drawer[data-view='infrastructure'] .data-layer-group-heading,
+#globe-drawer[data-view='weather'] .data-layer-group-heading {
+  display: none;
+}
+#globe-drawer-body .data-toggle-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--globe-edge);
+  border-radius: 0;
+}
+#globe-drawer-body .data-name {
+  color: var(--globe-ink);
+  font-size: 16px;
+  font-weight: 500;
+}
+#globe-drawer-body .data-toggle-meaning {
+  color: var(--globe-soft);
+}
+#globe-drawer-body :is(.data-toggle-meta, .data-count) {
+  color: var(--globe-soft);
+}
+/* Nothing to say about a layer that is off */
+#globe-drawer-body
+  .data-toggle-row:has(.data-toggle-btn[data-feed-state='off'])
+  .data-toggle-meta {
+  display: none;
+}
+#globe-drawer-body .data-toggle-btn {
+  min-width: 58px;
+  padding: 0 12px;
+  border-radius: 20px;
+}
+
+/* ── Phones ── */
+@media (width <= 760px) {
+  #globe-brand {
+    top: 14px;
+    left: 16px;
+  }
+  #globe-shell > #globe-menu-button {
+    top: 10px;
+    right: 12px;
+  }
+  #globe-switches {
+    flex-wrap: nowrap;
+    gap: 0;
+    max-width: 100%;
+  }
+  #globe-switches button {
+    padding: 0 clamp(5px, 2.4vw, 12px);
+    font-size: clamp(13px, 4vw, 16px);
+  }
+  #globe-dock {
+    bottom: 26px;
+  }
+  #globe-reply #argus-answer {
+    max-height: 40vh;
+  }
+  #globe-reply #argus-scan-controls button {
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+  #globe-card,
+  #globe-drawer {
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+  #globe-card {
+    top: auto;
+    bottom: 200px;
+    max-height: calc(100% - 290px);
+    padding: 18px;
+    transform: none;
+  }
+  #globe-card .argus-values:not(#argus-details *) {
+    grid-template-columns: 1fr 1fr;
+  }
+  #globe-drawer {
+    top: 38%;
+    bottom: 12px;
+    z-index: 1;
+  }
+  body.globe-view:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
+    bottom: 2px;
+    max-width: 96vw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #globe-shell * {
+    transition: none !important;
+  }
+}
+
+/* The sources of the map take more lines instead of running under the search bar */
+body.globe-view:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
+  width: max-content;
+  white-space: normal;
+}
+body.globe-view:not(.ui-clean-view):not(.recording-mode) #cesium-credits * {
+  position: static;
+  white-space: normal;
+}
+
+/* The way back from the expert view */
+:root #top-center-actions #globe-view-back {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 18px;
+  clip-path: none;
+  color: #f2f5f4;
+  font:
+    500 14px/1 Saira,
+    'Segoe UI',
+    sans-serif;
+  white-space: nowrap;
+}
+:root #top-center-actions #globe-view-back::before {
+  border-radius: 17px;
+  clip-path: none;
+}
+/* This box has a fixed size */
+body:not(.globe-view) #gev-voice-control {
+  --smallest-text: 9px;
+}

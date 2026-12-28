@@ -434,6 +434,7 @@
     "modules": [
       "src/ui/layers.js",
       "src/ui/layerPanel.js",
+      "src/ui/layerMeanings.js",
       "src/ui/weatherPanel.js",
       "src/ui/railCards.js",
       "src/ui/railCardBlocks.js",
@@ -635,6 +636,7 @@
       "src/ui/effects.js",
       "src/ui/frameRateMonitor.js",
       "src/ui/layerPanel.js",
+      "src/ui/layerMeanings.js",
       "src/ui/weatherPanel.js",
       "src/ui/railCards.js",
       "src/ui/railCardBlocks.js",
@@ -1970,6 +1972,7 @@
       "src/ui/effects.js",
       "src/ui/frameRateMonitor.js",
       "src/ui/layerPanel.js",
+      "src/ui/layerMeanings.js",
       "src/ui/weatherPanel.js",
       "src/ui/railCards.js",
       "src/ui/railCardBlocks.js",
@@ -2247,6 +2250,8 @@
       "src/ui/argusText.js",
       "src/ui/argusHistory.js",
       "src/ui/argusPanel.js",
+      "src/ui/globeShell.js",
+      "src/ui/viewHelp.js",
       "src/voice/geminiSession.js",
       "src/voice/voiceCommands.js"
     ],

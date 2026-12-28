@@ -2,7 +2,11 @@
  * Texts of the ARGUS panel as HTML. Everything that comes from outside is escaped.
  * @module ui/argusText
  */
-import { dayText, escapeHtml } from '../services/argusClient.js';
+import {
+  dayText,
+  escapeHtml,
+  orbitCheckText,
+} from '../services/argusClient.js';
 
 const inline = (text) =>
   escapeHtml(text)
@@ -119,18 +123,149 @@ export function originText(origin, now) {
     .join(' · ');
 }
 
+// What a mission means, by the words with which ESA DISCOS names it
+const TASKS = [
+  [/^(com|communications)$/, 'relays calls, data or broadcasts'],
+  [/^radar imaging$/, 'takes radar pictures of Earth, also at night'],
+  [/^imaging$/, 'takes pictures of Earth'],
+  [/^(nav|navigation)$/, 'sends signals for navigation'],
+  [/^(tech|technology)$/, 'tests new technology'],
+  [/^sigint$/, 'listens to radio signals'],
+  [/^(met|weather)$/, 'watches the weather'],
+  [/^(metro|meteo radio occ\.?)$/, 'measures the air for weather forecasts'],
+  [/^(sci|science)$/, 'does research'],
+  [/^(ast|astronomy)$/, 'studies space'],
+  [/^(earth obs sci|eo-sci)$/, 'studies Earth'],
+  [/^early warn(ing)?$/, 'watches for missile launches'],
+  [/^geodetic$/, 'measures the shape of Earth'],
+  [/^(cal|calibration)$/, 'helps to test instruments on the ground'],
+  [/^spaceship$/, 'carries people or cargo'],
+  [/^search and rescue$/, 'receives emergency calls'],
+  [/^classified$/, 'has a secret task'],
+];
+const OWNERS = {
+  defense: 'Military satellite',
+  commercial: 'Commercial satellite',
+  amateur: 'Amateur satellite',
+};
+const KINDS = {
+  DEBRIS: 'Piece of debris',
+  'ROCKET BODY': 'Used rocket stage',
+};
+
+function taskOf(mission) {
+  const [, , kinds] = /^(civil|defense|commercial|amateur)?\s*(.+)$/i.exec(
+    mission.trim(),
+  ) ?? ['', '', ''];
+  const tasks = kinds
+    .toLowerCase()
+    .split('/')
+    .map((kind) => TASKS.find(([pattern]) => pattern.test(kind))?.[1]);
+  return tasks.every(Boolean) ? tasks.join(' and ') : '';
+}
+
+/**
+ * One sentence that says what an object is, only from what the sources say.
+ * @param {Object} summary
+ * @returns {string}
+ */
+export function whatItIs(summary) {
+  if (!summary.origins) return ''; // Without an answer nothing is known
+  const { mission, mission_estimate: estimate, object_type: type } = summary;
+  const country = summary.country_name ?? summary.country;
+  const from = country ? ` of ${country}` : '';
+  if (KINDS[type]) return `${KINDS[type]}${from}.`;
+
+  const known = mission ?? estimate;
+  if (!known) return `Satellite${from}. No source says what it does.`;
+  const owner = OWNERS[known.split(' ')[0].toLowerCase()] ?? 'Satellite';
+  const task = taskOf(known);
+  if (!mission)
+    return task
+      ? `Satellite${from}. ARGUS estimates that it ${task}.`
+      : `Satellite${from}. ARGUS estimates its mission: ${known}.`;
+  return task
+    ? `${owner}${from} that ${task}.`
+    : `Satellite${from}. Its mission: ${known}.`;
+}
+
+const ORBITS = {
+  LEO: 'low orbit',
+  SSO: 'low orbit over the poles',
+  MEO: 'medium-high orbit',
+  GEO: 'stays above one place',
+  IGSO: 'stays above one region',
+  HEO: 'long stretched orbit',
+};
+
+/** The class of an orbit and what it means. */
+export function orbitClassText({ orbit_class: name }) {
+  if (!name) return 'Not known';
+  return ORBITS[name] ? `${name}, ${ORBITS[name]}` : name;
+}
+
+/**
+ * What to think of an object, in a few words. A weak check misses most unusual orbits,
+ * so it does not get a green light.
+ * @param {Object} summary
+ * @returns {{title: string, text: string, tone: string, check: string}} `check` is the
+ *   result of the orbit check alone
+ */
+export function stateOf(summary) {
+  const check = orbitCheckText(summary);
+  if (summary.status === 'Decayed') {
+    const day = summary.decay_date ? ` on ${dayText(summary.decay_date)}` : '';
+    return {
+      title: 'No longer in space',
+      text: `It came back into the atmosphere${day}.`,
+      tone: 'yellow',
+      check: 'Not in orbit',
+    };
+  }
+  const country = summary.country_name ?? summary.country;
+  const threat = summary.is_threat
+    ? `It belongs to ${country}, which ARGUS lists as a possible threat.`
+    : '';
+  const say = (title, text, tone) => ({
+    title,
+    text: [text, threat].filter(Boolean).join(' '),
+    tone,
+    check,
+  });
+  if (summary.is_anomaly)
+    return say(
+      'Unusual orbit',
+      'It does not move the way similar satellites do.',
+      'red',
+    );
+  if (threat) return say('Worth watching', '', 'red');
+  if (typeof summary.is_anomaly !== 'boolean')
+    return say('Orbit not checked', 'ARGUS has no result for it.', 'gray');
+  return summary.anomaly_weak_check
+    ? say(
+        'Orbit looks normal',
+        'This check is weak, because it has no sister satellites to compare with.',
+        'gray',
+      )
+    : say(
+        'Orbit is normal',
+        'It moves the way similar satellites do.',
+        'green',
+      );
+}
+
 const FACTS = [
-  ['OPERATOR', 'operator', (s) => s.operator],
+  ['Operator', 'operator', (s) => s.operator],
   [
-    'COUNTRY',
+    'Country',
     'country',
     (s) => (s.country_name ? `${s.country_name} (${s.country})` : s.country),
   ],
-  ['MISSION', 'mission', (s) => s.mission],
-  ['STATUS', 'status', (s) => s.status],
-  ['LAUNCHED', 'launch_date', (s) => s.launch_date && dayText(s.launch_date)],
-  ['MASS', 'mass_kg', (s) => s.mass_kg && `${count(Math.round(s.mass_kg))} kg`],
-  ['SHAPE', 'dimensions', (s) => s.dimensions],
+  ['Mission', 'mission', (s) => s.mission],
+  ['Status', 'status', (s) => s.status],
+  ['Launched', 'launch_date', (s) => s.launch_date && dayText(s.launch_date)],
+  ['Mass', 'mass_kg', (s) => s.mass_kg && `${count(Math.round(s.mass_kg))} kg`],
+  ['Shape', 'dimensions', (s) => s.dimensions],
 ];
 
 const fact = (label, value, origin, others = {}) => {

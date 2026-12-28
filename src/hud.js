@@ -153,27 +153,33 @@ export class IntelHUD {
       // leave the prior city on-screen after a long CCTV focus flight.
       // Refresh deterministic camera context synchronously on settle; the AI
       // summary can still upgrade it on its normal cadence.
-      if (this._visible) {
+      if (this._isOnScreen()) {
         this._updateCameraData();
         this._setSummaryText(this._composeSummary(), false);
       }
       // First settled view: request the AI summary now rather than waiting for
       // the periodic tick (saves up to ~15s of "Awaiting telemetry...").
-      if (!this._firstSummaryKicked && this._visible && this._latestMetrics) {
+      if (
+        !this._firstSummaryKicked &&
+        this._isOnScreen() &&
+        this._latestMetrics
+      ) {
         this._firstSummaryKicked = true;
         void this._updateSummary(true, true);
       }
     };
 
-    // Session-consistent pseudorandom identifiers (generated once at construction)
-    this._missionId = `KH11-${4000 + Math.floor(Math.random() * 200)}`;
-    this._sensorId = `OPS-${4100 + Math.floor(Math.random() * 100)}`;
-    this._orbitNum = 47000 + Math.floor(Math.random() * 1000);
-    this._passNum = 100 + Math.floor(Math.random() * 200);
-
     this._buildDOM();
     this.viewer.camera.moveEnd.addEventListener(this._onCameraMoveEnd);
     this._startTimers();
+  }
+
+  /** The globe view covers it, so nothing is calculated or asked for it there. */
+  _isOnScreen() {
+    return (
+      this._visible &&
+      !globalThis.document?.body?.classList?.contains?.('globe-view')
+    );
   }
 
   /**
@@ -189,16 +195,13 @@ export class IntelHUD {
       <div class="hud-sonar" aria-hidden="true"></div>
 
       <div class="hud-top-bar">
-        <span class="hud-top-bar-left">TOP SECRET // SI-TK // NOFORN</span>
-        <span class="hud-top-bar-center">${this._missionId}</span>
-        <span class="hud-top-bar-right">PAGE 1/1</span>
+        <span class="hud-top-bar-left">ARGUS</span>
       </div>
 
       <div class="hud-corner hud-top-left">
         <div class="hud-bracket">┌</div>
         <div class="hud-content">
-          <div class="hud-classification">TOP SECRET // SI-TK // NOFORN</div>
-          <div class="hud-system">${this._missionId}  ${this._sensorId}</div>
+          <div class="hud-classification">ARGUS</div>
           <div class="hud-mode" id="hud-mode">NORMAL</div>
           <div class="hud-summary-wrap">
             <div class="hud-summary-label">SUMMARY</div>
@@ -209,8 +212,7 @@ export class IntelHUD {
 
       <div class="hud-corner hud-top-right">
         <div class="hud-content" style="text-align:right">
-          <div class="hud-rec"><span id="hud-rec-dot">●</span> REC  <span id="hud-timestamp">2026-01-01 00:00:00Z</span></div>
-          <div class="hud-orbital">ORB: ${this._orbitNum}  PASS: DESC-${this._passNum}</div>
+          <div class="hud-rec"><span id="hud-rec-dot">●</span> <span id="hud-timestamp">--</span></div>
         </div>
         <div class="hud-bracket">┐</div>
       </div>
@@ -235,12 +237,6 @@ export class IntelHUD {
       <div class="hud-edge hud-left-edge">
         <div id="hud-coll">COLL: --:--:--Z</div>
         <div id="hud-ona">ONA: --°</div>
-      </div>
-
-      <div class="hud-edge hud-right-edge">
-        <div>BAND: PAN</div>
-        <div>BITS: 11</div>
-        <div>LVL: 1A</div>
       </div>
 
       <div class="hud-bottom-bar">
@@ -272,13 +268,13 @@ export class IntelHUD {
 
     // Camera-derived data — 4 updates/second (250ms)
     this._updateInterval = setInterval(() => {
-      if (!this._visible) return;
+      if (!this._isOnScreen()) return;
       this._updateCameraData();
     }, 250);
 
     // Semantic summary refresh cadence
     this._summaryInterval = setInterval(() => {
-      if (!this._visible) return;
+      if (!this._isOnScreen()) return;
       void this._updateSummary(true);
     }, HUD_SUMMARY_INTERVAL_MS);
   }

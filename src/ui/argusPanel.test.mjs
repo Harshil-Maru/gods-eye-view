@@ -74,7 +74,7 @@ test('the tag shows the calculated orbit class', async (t) => {
     norad_id: 101228,
     orbit_class: 'IGSO',
   };
-  assert.equal(await tagFor(t, nvs03), 'IGSO');
+  assert.equal(await tagFor(t, nvs03), 'IGSO, stays above one region');
 });
 
 test('the tag says so when there is no orbit class', async (t) => {
@@ -82,11 +82,11 @@ test('the tag says so when there is no orbit class', async (t) => {
     norad_id: 25544,
     orbit_class: null,
   };
-  assert.equal(await tagFor(t, withoutOrbit), 'NO DATA');
+  assert.equal(await tagFor(t, withoutOrbit), 'Not known');
 });
 
 test('the tag says so when there is no summary', async (t) => {
-  assert.equal(await tagFor(t, null), 'NO DATA');
+  assert.equal(await tagFor(t, null), 'Not known');
 });
 
 test('the orbit check shows the result and what it was compared with', async (t) => {
@@ -97,8 +97,9 @@ test('the orbit check shows the result and what it was compared with', async (t)
     anomaly_explanation: 'Compared with 28 other GALILEO satellites.',
   });
   const status = element('#argus-anomaly-status');
-  assert.equal(status.textContent, 'UNUSUAL ORBIT');
-  assert.equal(status.style.color, '#ef4444');
+  assert.equal(status.textContent, 'Unusual orbit');
+  assert.equal(element('#argus-state').textContent, 'Unusual orbit');
+  assert.equal(element('#argus-state').dataset.tone, 'red');
   assert.equal(
     element('#argus-anomaly-explanation').textContent,
     'Compared with 28 other GALILEO satellites.',
@@ -112,8 +113,9 @@ test('a weak check says so and does not get a green light', async (t) => {
     anomaly_weak_check: true,
   });
   const status = element('#argus-anomaly-status');
-  assert.equal(status.textContent, 'NORMAL (WEAK CHECK)');
-  assert.equal(status.style.color, '#94a3b8');
+  assert.equal(status.textContent, 'Normal (weak check)');
+  assert.equal(element('#argus-state').textContent, 'Orbit looks normal');
+  assert.equal(element('#argus-state').dataset.tone, 'gray');
 });
 
 test('a normal orbit of a satellite with sisters is green', async (t) => {
@@ -123,13 +125,13 @@ test('a normal orbit of a satellite with sisters is green', async (t) => {
     anomaly_weak_check: false,
   });
   const status = element('#argus-anomaly-status');
-  assert.equal(status.textContent, 'NORMAL');
-  assert.equal(status.style.color, '#4ade80');
+  assert.equal(status.textContent, 'Normal');
+  assert.equal(element('#argus-state').dataset.tone, 'green');
 });
 
 test('no result is not shown as normal', async (t) => {
   const element = await panelFor(t, { norad_id: 1, is_anomaly: null });
-  assert.equal(element('#argus-anomaly-status').textContent, 'NO DATA');
+  assert.equal(element('#argus-anomaly-status').textContent, 'No data');
   assert.equal(
     element('#argus-anomaly-explanation').textContent,
     'No result for this object.',
@@ -142,7 +144,7 @@ test('the panel shows how many satellites have a similar orbit', async (t) => {
     orbit_group_size: 5620,
     orbit_group_explanation: 'Group 1: 5,620 satellites with a similar orbit.',
   });
-  assert.equal(element('#argus-group-status').textContent, '5,620 SATELLITES');
+  assert.equal(element('#argus-group-status').textContent, '5,620 satellites');
   assert.equal(
     element('#argus-group-explanation').textContent,
     'Group 1: 5,620 satellites with a similar orbit.',
@@ -151,12 +153,12 @@ test('the panel shows how many satellites have a similar orbit', async (t) => {
 
 test('a satellite without a group is told apart from a missing result', async (t) => {
   const alone = await panelFor(t, { norad_id: 40128, orbit_group_size: 0 });
-  assert.equal(alone('#argus-group-status').textContent, 'NO GROUP');
+  assert.equal(alone('#argus-group-status').textContent, 'No group');
 });
 
 test('the group says so when there is no result', async (t) => {
   const element = await panelFor(t, { norad_id: 1, orbit_group_size: null });
-  assert.equal(element('#argus-group-status').textContent, 'NO DATA');
+  assert.equal(element('#argus-group-status').textContent, 'No data');
   assert.equal(
     element('#argus-group-explanation').textContent,
     'No result for this object.',
@@ -172,11 +174,11 @@ test('the preset buttons open satellites that are in orbit', async (t) => {
   assert.deepEqual(
     presets.map(([, id, name]) => [Number(id), name]),
     [
-      [25544, 'ISS (25544)'],
-      [48274, 'TIANGONG (48274)'],
-      [42945, 'YAOGAN-30 02A (42945)'],
-      [44804, 'CARTOSAT-3 (44804)'],
-      [44714, 'STARLINK-1008 (44714)'],
+      [25544, 'ISS'],
+      [48274, 'Tiangong'],
+      [42945, 'Yaogan-30 02A'],
+      [44804, 'Cartosat-3'],
+      [44714, 'Starlink-1008'],
     ],
   );
 });
@@ -240,11 +242,11 @@ test('a satellite that re-entered is not shown as one in orbit', async (t) => {
     decay_date: '2023-04-11',
     confidence_score: 1,
   });
-  assert.equal(element('#argus-sat-tag').textContent, 'RE-ENTERED');
-  assert.equal(element('#argus-anomaly-status').textContent, 'NOT IN ORBIT');
-  assert.match(
-    element('#argus-anomaly-explanation').textContent,
-    /re-entered the atmosphere on 2023-04-11/,
+  assert.equal(element('#argus-anomaly-status').textContent, 'Not in orbit');
+  assert.equal(element('#argus-state').textContent, 'No longer in space');
+  assert.equal(
+    element('#argus-state-text').textContent,
+    'It came back into the atmosphere on 11 Apr 2023.',
   );
 });
 
@@ -268,7 +270,7 @@ test('the position is refreshed, and removed when ARGUS stops answering', async 
   t.mock.method(argusClient, 'loadSummary', async () => ({ error: 'down' }));
   t.mock.timers.tick(15_000);
   await settle();
-  assert.equal(element('#argus-sat-alt').textContent, 'N/A');
+  assert.equal(element('#argus-sat-alt').textContent, 'Not known');
   assert.equal(
     element('#argus-position-warning').textContent,
     'No new position: down',
@@ -282,7 +284,7 @@ test('the panel shows how many orbit changes were found and the last one', async
     orbit_changes_explanation:
       '5 sudden changes. In the last one it was raised by 8 m.',
   });
-  assert.equal(element('#argus-changes-status').textContent, '5 FOUND');
+  assert.equal(element('#argus-changes-status').textContent, '5 found');
   assert.equal(
     element('#argus-changes-explanation').textContent,
     '5 sudden changes. In the last one it was raised by 8 m.',
@@ -291,7 +293,7 @@ test('the panel shows how many orbit changes were found and the last one', async
 
 test('no orbit change is told apart from too few stored orbits', async (t) => {
   const quiet = await panelFor(t, { norad_id: 8820, orbit_changes: 0 });
-  assert.equal(quiet('#argus-changes-status').textContent, 'NONE');
+  assert.equal(quiet('#argus-changes-status').textContent, 'None');
 });
 
 test('too few stored orbits are not shown as no change', async (t) => {
@@ -300,7 +302,7 @@ test('too few stored orbits are not shown as no change', async (t) => {
     orbit_changes: null,
     orbit_changes_explanation: 'Not enough orbits yet.',
   });
-  assert.equal(element('#argus-changes-status').textContent, 'NO DATA');
+  assert.equal(element('#argus-changes-status').textContent, 'No data');
   assert.equal(
     element('#argus-changes-explanation').textContent,
     'Not enough orbits yet.',
@@ -436,9 +438,9 @@ test('a scan is shown on the globe and in a list', async (t) => {
   const controls = element('#argus-scan-controls');
   assert.equal(controls.hidden, false);
   const toggle = element('#argus-isolation');
-  assert.equal(toggle.textContent, 'SHOW ALL SATELLITES');
+  assert.equal(toggle.textContent, 'Show all satellites');
   toggle.listeners.click();
-  assert.equal(toggle.textContent, 'SHOW ONLY THE 2 FOUND');
+  assert.equal(toggle.textContent, 'Show only the 2 found');
   element('#argus-clear-scan').listeners.click();
   assert.deepEqual(globe.isolated, [[7, 8], null, null]);
   assert.equal(controls.hidden, true);
@@ -538,16 +540,66 @@ test('an answer to the voice control appears in the panel', async (t) => {
   assert.match(element('#argus-answer').innerHTML, /said[^]*SPOKEN/);
 });
 
-test('the panel says so when the globe does not have the satellite', async (t) => {
+test('one button starts and stops following a satellite', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const globe = fakeGlobe();
-  const element = await panelFor(t, { norad_id: 404 }, globe.options);
+  const viewer = {
+    trackedEntity: null,
+    trackedEntityChanged: {
+      addEventListener(listener) {
+        this.changed = listener;
+        return () => {};
+      },
+    },
+  };
+  const follow = (id) => {
+    viewer.trackedEntity = id && { gevTrackedId: `satellites:${id}` };
+    viewer.trackedEntityChanged.changed();
+  };
+  const element = await panelFor(
+    t,
+    { norad_id: 404 },
+    { ...globe.options, viewer, onStopTracking: () => follow(null) },
+  );
   const button = element('#argus-track-target-btn');
   await button.listeners.click();
-  assert.equal(button.textContent, 'NOT AMONG THE SATELLITES ON THE GLOBE');
+  assert.equal(button.textContent, 'Not on the globe');
+  t.mock.timers.tick(3000);
+  assert.equal(button.textContent, 'Follow');
+
   element.panel.updateTarget(ISS);
   await button.listeners.click();
-  assert.equal(button.textContent, '✓ TRACKING NORAD 25544');
+  assert.deepEqual(globe.tracked, [404, 25544]);
+  follow(48274); // Another one
+  assert.equal(button.textContent, 'Follow');
+  follow(25544);
+  assert.equal(button.textContent, 'Stop following');
+  await button.listeners.click();
+  assert.equal(viewer.trackedEntity, null);
+  assert.equal(button.textContent, 'Follow');
+});
+
+test('the details open and close', async (t) => {
+  const element = await panelFor(t, ISS);
+  element('#argus-details').hidden = true; // As in the markup
+  const more = element('#argus-more');
+  more.setAttribute = () => {};
+  more.listeners.click();
+  assert.equal(element('#argus-details').hidden, false);
+  assert.equal(more.textContent, 'Show less');
+  more.listeners.click();
+  assert.equal(element('#argus-details').hidden, true);
+});
+
+test('closing an answer removes it and its scan', async (t) => {
+  const globe = fakeGlobe();
+  const element = await panelFor(t, ISS, globe.options);
+  mockAnswers(t, SCAN);
+  await element.panel.ask('scan');
+  element('#argus-close-answer').listeners.click();
+  assert.equal(element('#argus-answer').hidden, true);
+  assert.equal(element('#argus-scan-controls').hidden, true);
+  assert.equal(globe.isolated.at(-1), null);
 });
 
 test('the panel shows whether ARGUS is running and what it has stored', async (t) => {
@@ -556,7 +608,7 @@ test('the panel shows whether ARGUS is running and what it has stored', async (t
   }));
   const { mock } = t.mock.method(argusClient, 'logOut', async () => {});
   const element = await panelFor(t, ISS);
-  assert.equal(element('#argus-status').textContent, 'ARGUS ONLINE');
+  assert.equal(element('#argus-status').textContent, 'ARGUS is running');
   assert.equal(element('#argus-log-out').hidden, false);
   element('#argus-log-out').listeners.click();
   assert.equal(mock.callCount(), 1);
@@ -571,7 +623,7 @@ test('the panel says why ARGUS is offline', async (t) => {
     error: 'ARGUS is not running.',
   }));
   const element = await panelFor(t, ISS);
-  assert.equal(element('#argus-status').textContent, 'ARGUS OFFLINE');
+  assert.equal(element('#argus-status').textContent, 'ARGUS is not running');
   assert.equal(element('#argus-status').dataset.state, 'offline');
   assert.equal(element('#argus-numbers').textContent, 'ARGUS is not running.');
   assert.equal(element('#argus-log-out').hidden, true);
@@ -609,13 +661,13 @@ test('every value shows its source, age and confidence', async (t) => {
   );
   assert.equal(text('sat-pos'), '10.13° S, 20.50° E');
   assert.equal(text('sat-apogee'), '421 km');
-  assert.equal(text('sat-perigee'), 'N/A');
-  assert.equal(text('sources'), 'CelesTrak · ESA DISCOS');
+  assert.equal(text('sat-perigee'), 'Not known');
+  assert.equal(text('sources'), 'CelesTrak, ESA DISCOS');
   assert.equal(
     text('sources-failed'),
     'N2YO gave nothing, so values can be missing.',
   );
-  assert.equal(text('conf-badge'), 'CONFIDENCE 0.9');
+  assert.equal(text('conf-badge'), 'Confidence 0.9 of 1.');
 });
 
 test('the stored history is loaded when it is opened', async (t) => {

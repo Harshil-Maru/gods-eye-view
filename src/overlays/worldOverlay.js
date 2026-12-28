@@ -124,6 +124,9 @@ export const WORLD_OVERLAY_OCCLUDER_SELECTORS = Object.freeze([
   // toggled). Every other cockpit selector was removed — see the block comment.
   '#cockpit-context',
   '#cockpit-signal-stream',
+  '#globe-dock',
+  '#globe-card',
+  '#globe-drawer',
 ]);
 
 /** @typedef {{x:number,y:number,w:number,h:number}} OverlayRect */

@@ -68,7 +68,7 @@
   border-radius: var(--panel-radius);
   background: none;
   color: var(--text-primary);
-  font: 12px/1.5 var(--panel-surface-font);
+  font: max(12px, var(--smallest-text, 0px))/1.5 var(--panel-surface-font);
   overflow: visible;
 }
 
@@ -140,7 +140,7 @@
   flex: 1;
   min-width: 0;
   color: var(--panel-surface-title);
-  font: 600 11px/1.4 var(--font-mono);
+  font: 600 max(11px, var(--smallest-text, 0px))/1.4 var(--font-mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   overflow-wrap: anywhere;

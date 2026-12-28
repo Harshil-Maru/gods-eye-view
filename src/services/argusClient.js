@@ -17,9 +17,9 @@ let lastWeatherTime = 0;
  * @returns {string}
  */
 export function orbitCheckText(summary) {
-  if (typeof summary.is_anomaly !== 'boolean') return 'NO DATA';
-  const result = summary.is_anomaly ? 'UNUSUAL ORBIT' : 'NORMAL';
-  return summary.anomaly_weak_check ? `${result} (WEAK CHECK)` : result;
+  if (typeof summary.is_anomaly !== 'boolean') return 'No data';
+  const result = summary.is_anomaly ? 'Unusual orbit' : 'Normal';
+  return summary.anomaly_weak_check ? `${result} (weak check)` : result;
 }
 
 /**
@@ -41,9 +41,9 @@ export function escapeHtml(text) {
  * @returns {string}
  */
 export function orbitGroupText(summary) {
-  if (!Number.isFinite(summary.orbit_group_size)) return 'NO DATA';
-  if (summary.orbit_group_size === 0) return 'NO GROUP';
-  return `${summary.orbit_group_size.toLocaleString('en-US')} SATELLITES`;
+  if (!Number.isFinite(summary.orbit_group_size)) return 'No data';
+  if (summary.orbit_group_size === 0) return 'No group';
+  return `${summary.orbit_group_size.toLocaleString('en-US')} satellites`;
 }
 
 /**
@@ -52,10 +52,10 @@ export function orbitGroupText(summary) {
  * @returns {string}
  */
 export function orbitChangesText(summary) {
-  if (!Number.isFinite(summary.orbit_changes)) return 'NO DATA';
+  if (!Number.isFinite(summary.orbit_changes)) return 'No data';
   return summary.orbit_changes === 0
-    ? 'NONE'
-    : `${summary.orbit_changes} FOUND`;
+    ? 'None'
+    : `${summary.orbit_changes} found`;
 }
 
 /**

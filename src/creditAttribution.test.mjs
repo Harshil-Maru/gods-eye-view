@@ -240,6 +240,13 @@ const VETTED_VARS = new Set([
 ]);
 
 /** Rules whose final compound targets a modelled element (pseudo-elements aside). */
+/**
+ * The globe view has another layout: it hides the dock and the rail, and shows their
+ * trays in its drawer. So the clearances of this model do not apply to its rules.
+ */
+const isGlobeView = (selector) =>
+  /^(?:body\.globe-view|#globe-drawer(?:-body)?)(?![\w-])/.test(selector);
+
 function ownBoxEntries() {
   const entries = [];
   for (const rule of RULES) {
@@ -247,6 +254,7 @@ function ownBoxEntries() {
       const compound = lastCompound(part);
       if (!ELEMENT_KEYS.some((key) => compound.includes(key))) continue;
       if (compound.includes('::')) continue; // a pseudo-element is its own box
+      if (isGlobeView(part)) continue; // has a test of its own
       entries.push({ rule, part });
     }
   }
@@ -434,6 +442,24 @@ test('the model refuses every cascade construct it cannot resolve', () => {
     }
   }
   assert.deepEqual(complaints, [], `the attribution model cannot resolve:\n  ${complaints.join('\n  ')}\n`);
+});
+
+test('the globe view shows the credit and hides the dock and the rail that could cover it', () => {
+  const hiding = RULES.filter(
+    (rule) => rule.decls.some((decl) => decl.prop === 'display' && decl.value === 'none' && decl.important)
+      && rule.parts.some((part) => part.startsWith('body.globe-view')),
+  ).flatMap((rule) => rule.parts).join(' ');
+  for (const key of ['#command-dock', '#right-context-rail', '#left-panel-stack'])
+    assert.ok(hiding.includes(key), `${key} is not hidden`);
+  assert.ok(!hiding.includes('#cesium-credits'));
+  const credit = RULES.filter((rule) => rule.parts.some((part) => /^body\.globe-view.* #cesium-credits$/.test(part)));
+  assert.ok(credit.length);
+  for (const rule of credit) {
+    for (const decl of rule.decls) {
+      assert.ok(!['display', 'opacity', 'visibility'].includes(decl.prop), decl.prop);
+      if (decl.prop === 'bottom') assert.match(decl.value, /^\d+px$/);
+    }
+  }
 });
 
 test('custom properties inside modelled offsets are provably non-negative', () => {

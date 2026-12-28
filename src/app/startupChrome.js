@@ -19,6 +19,8 @@ export function startApplicationChrome({
   const delayTimer = setTimeout(resolveDelay, 1000);
   const revealFirstRun = () => {
     if (disposed || signal.aborted || firstRun) return;
+    // The globe view explains itself. The welcome belongs to the expert view
+    if (globalThis.document?.body?.classList?.contains('globe-view')) return;
     firstRun = initializeWelcome?.({ styleManager, dataManager });
     clearTimeout(revealTimer);
     loadingScreen.removeEventListener('transitionend', revealFirstRun);

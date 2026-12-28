@@ -7,7 +7,6 @@ import {
   argusClient,
   escapeHtml,
   orbitChangesText,
-  orbitCheckText,
   orbitGroupText,
   positionText,
 } from '../services/argusClient.js';
@@ -23,7 +22,10 @@ import {
   count,
   factsHtml,
   markdownToHtml,
+  orbitClassText,
   originText,
+  stateOf,
+  whatItIs,
 } from './argusText.js';
 
 // How often the position of the shown satellite is asked for again
@@ -37,11 +39,11 @@ const MOST_LISTED = 25;
 const METERS_ABOVE_KM = 5000;
 
 const PRESETS = [
-  [25544, 'ISS (25544)'],
-  [48274, 'TIANGONG (48274)'],
-  [42945, 'YAOGAN-30 02A (42945)'],
-  [44804, 'CARTOSAT-3 (44804)'],
-  [44714, 'STARLINK-1008 (44714)'],
+  [25544, 'ISS'],
+  [48274, 'Tiangong'],
+  [42945, 'Yaogan-30 02A'],
+  [44804, 'Cartosat-3'],
+  [44714, 'Starlink-1008'],
 ];
 const EXAMPLES = [
   'When does the ISS pass over Delhi?',
@@ -51,18 +53,24 @@ const EXAMPLES = [
 ];
 // The first word is part of the question, so ARGUS has to know it (discovery/places.py)
 const PLACES = [
-  ['Ladakh', 'Ladakh (LAC Border)'],
-  ['Srinagar', 'Srinagar (LoC Border)'],
+  ['Ladakh', 'Ladakh, border with China'],
+  ['Srinagar', 'Srinagar, border with Pakistan'],
   ['Siachen', 'Siachen Glacier'],
-  ['Delhi', 'New Delhi Command'],
-  ['Port Blair', 'Port Blair / Malacca'],
-  ['Indian Ocean', 'Central IOR SLOC'],
-  ['Mumbai', 'Western Naval Command'],
-  ['Vizag', 'Eastern Naval Command'],
+  ['Delhi', 'New Delhi'],
+  ['Port Blair', 'Port Blair and the Strait of Malacca'],
+  ['Indian Ocean', 'Indian Ocean'],
+  ['Mumbai', 'Mumbai'],
+  ['Vizag', 'Vizag'],
 ];
 
-const TRACK = '🎯 TRACK ON 3D GLOBE';
-const REPORT = 'GENERATE AI BRIEFING';
+// What the colour of the space weather means (data_sources/space_weather)
+const SPACE_WEATHER = {
+  green: 'Space weather is calm',
+  yellow: 'Space weather is restless',
+  red: 'There is a solar storm',
+};
+const UNKNOWN = 'Not known';
+const REPORT = 'Write a report with AI';
 
 const chips = (list, name) =>
   list
@@ -76,99 +84,118 @@ const box = (label, name) => `
   <div class="argus-box">
     <div class="argus-row">
       <span class="argus-label">${label}</span>
-      <strong id="argus-${name}-status">NO DATA</strong>
+      <strong id="argus-${name}-status">No data</strong>
     </div>
     <div id="argus-${name}-explanation" class="argus-note">No result for this object.</div>
   </div>`;
 
-const value = (label, name, isWide = false) => `
-  <div${isWide ? ' class="argus-wide"' : ''}>
-    <span class="argus-label">${label}</span>
-    <div id="argus-sat-${name}" class="argus-value">N/A</div>
+/** A value, and below it what the value means. */
+const value = (meaning, name) => `
+  <div>
+    <dt>${meaning}</dt>
+    <dd id="argus-sat-${name}">Not known</dd>
   </div>`;
 
 const MARKUP = `
   <div class="argus-container">
     <div class="argus-card argus-state">
-      <div class="argus-row">
-        <strong id="argus-status" data-state="unknown">CONNECTING…</strong>
-        <span id="argus-weather-badge">SW: Loading...</span>
-      </div>
-      <div class="argus-row">
-        <span id="argus-numbers" class="argus-note"></span>
-        <button id="argus-log-out" type="button" class="argus-chip" hidden>LOG OUT</button>
-      </div>
+      <strong id="argus-status" data-state="unknown">Connecting to ARGUS</strong>
+      <span id="argus-numbers" class="argus-note"></span>
+      <span id="argus-weather-badge"></span>
+      <button id="argus-log-out" type="button" class="argus-chip" hidden>Log out</button>
     </div>
 
-    <div class="argus-card">
-      <label class="argus-title" for="argus-search-input">ASK ARGUS</label>
-      <div class="argus-row">
-        <input id="argus-search-input" type="text" maxlength="2000" autocomplete="off" placeholder="Satellite, place or question" />
-        <button id="argus-search-btn" type="button" class="argus-button">ASK</button>
+    <div class="argus-card argus-ask">
+      <div class="argus-only-expert">
+        <label class="argus-title" for="argus-search-input">Ask ARGUS</label>
+        <div class="argus-row">
+          <input id="argus-search-input" type="text" maxlength="2000" autocomplete="off" placeholder="Satellite, place or question" />
+          <button id="argus-search-btn" type="button" class="argus-button">Ask</button>
+        </div>
       </div>
+      <label class="argus-title" for="argus-poi-select">Which satellites are above a place?</label>
+      <select id="argus-poi-select">${PLACES.map(
+        ([place, text]) => `<option value="${place}">${text}</option>`,
+      ).join('')}</select>
+      <div class="argus-row argus-scan">
+        <button id="argus-scan-btn" type="button" class="argus-button">All satellites</button>
+        <button id="argus-threats-btn" type="button" class="argus-button">Possible threats</button>
+      </div>
+      <div class="argus-title">Open a satellite</div>
       <div class="argus-chips">${chips(PRESETS, 'norad')}</div>
+      <div class="argus-title">Questions you can ask</div>
       <div class="argus-chips">${chips(
         EXAMPLES.map((question) => [question, question]),
         'question',
       )}</div>
-      <label class="argus-title" for="argus-poi-select">STRATEGIC AIRSPACE SCANNER</label>
-      <div class="argus-row">
-        <select id="argus-poi-select">${PLACES.map(
-          ([place, text]) => `<option value="${place}">${text}</option>`,
-        ).join('')}</select>
-        <button id="argus-scan-btn" type="button" class="argus-button">SCAN</button>
-      </div>
+    </div>
+
+    <div class="argus-card argus-reply">
+      <button id="argus-close-answer" type="button" class="argus-close" aria-label="Close the answer">×</button>
       <div id="argus-answer" aria-live="polite" hidden></div>
       <div id="argus-scan-controls" class="argus-chips" hidden>
         <button id="argus-isolation" type="button" class="argus-chip"></button>
-        <button id="argus-clear-scan" type="button" class="argus-chip">REMOVE THE SCAN</button>
+        <button id="argus-clear-scan" type="button" class="argus-chip">Remove the scan</button>
       </div>
     </div>
 
     <div id="argus-target-card" class="argus-card">
-      <div class="argus-row">
-        <div id="argus-sat-name">NO TARGET</div>
-        <span id="argus-sat-tag">NO DATA</span>
-      </div>
-      <div id="argus-sat-ids">NORAD: —</div>
-      <div id="argus-name-origin" class="argus-origin"></div>
+      <h2 id="argus-sat-name">No satellite</h2>
+      <p id="argus-sat-what"></p>
       <div id="argus-sat-error" class="argus-conflict" hidden></div>
-
-      <div class="argus-title">ORBIT AND POSITION NOW</div>
-      <div id="argus-orbit-origin" class="argus-origin"></div>
       <div id="argus-position-warning" class="argus-conflict" hidden></div>
-      <div class="argus-grid-2">
-        ${value('ALTITUDE', 'alt')}${value('VELOCITY', 'vel')}
-        ${value('POSITION', 'pos', true)}
-        ${value('LOWEST POINT', 'perigee')}${value('HIGHEST POINT', 'apogee')}
-        ${value('TILT TO EQUATOR', 'tilt')}${value('ONE ORBIT TAKES', 'period')}
+      <dl class="argus-values">
+        ${value('Height above the ground', 'alt')}
+        ${value('Speed', 'vel')}
+        ${value('One trip around Earth', 'period')}
+      </dl>
+      <div class="argus-verdict">
+        <strong id="argus-state">No data</strong>
+        <p id="argus-state-text"></p>
+      </div>
+      <div class="argus-row argus-actions">
+        <button id="argus-track-target-btn" type="button" class="argus-button argus-main">Follow</button>
+        <button id="argus-more" type="button" class="argus-button" aria-expanded="false" aria-controls="argus-details">Show more</button>
       </div>
 
-      <div class="argus-title">ABOUT THE SATELLITE</div>
-      <div id="argus-facts"></div>
+      <div id="argus-details" hidden>
+        <div class="argus-title">Orbit</div>
+        <dl class="argus-values">
+          ${value('Kind of orbit', 'tag')}
+          ${value('Place on Earth below it', 'pos')}
+          ${value('Lowest point', 'perigee')}
+          ${value('Highest point', 'apogee')}
+          ${value('Tilt: how far north and south it flies', 'tilt')}
+        </dl>
+        <div id="argus-orbit-origin" class="argus-origin"></div>
 
-      ${box('ORBIT CHECK', 'anomaly')}
-      ${box('ORBIT CHANGES', 'changes')}
-      ${box('SIMILAR ORBITS', 'group')}
+        <div class="argus-title">About the satellite</div>
+        <div id="argus-sat-ids" class="argus-note"></div>
+        <div id="argus-name-origin" class="argus-origin"></div>
+        <div id="argus-facts"></div>
 
-      <div class="argus-note">
-        SOURCES: <span id="argus-sources">N/A</span> · <span id="argus-conf-badge">CONFIDENCE N/A</span>
+        ${box('Orbit check', 'anomaly')}
+        ${box('Sudden orbit changes', 'changes')}
+        ${box('Similar orbits', 'group')}
+
+        <div class="argus-note">
+          Sources: <span id="argus-sources">none</span>. <span id="argus-conf-badge"></span>
+        </div>
+        <div id="argus-sources-failed" class="argus-conflict" hidden></div>
+        <details>
+          <summary>What do source, age and confidence mean?</summary>
+          <p>The age says when ARGUS asked the source. For the orbit and everything calculated from it, it is the age of the orbit.</p>
+          <p>The confidence is a rule of thumb from 0 to 1, not a measured probability: 1.0 for Space-Track, CelesTrak and ESA DISCOS, 0.6 for N2YO, and less where two sources disagree.</p>
+        </details>
+
+        <details id="argus-history">
+          <summary>Stored history</summary>
+          <div id="argus-history-body"></div>
+        </details>
+
+        <button id="argus-generate-report-btn" type="button" class="argus-button">${REPORT}</button>
+        <div id="argus-report-body" class="argus-text" hidden></div>
       </div>
-      <div id="argus-sources-failed" class="argus-conflict" hidden></div>
-      <details>
-        <summary>What do source, age and confidence mean?</summary>
-        <p>The age says when ARGUS asked the source. For the orbit and everything calculated from it, it is the age of the orbit.</p>
-        <p>The confidence is a rule of thumb from 0 to 1, not a measured probability: 1.0 for Space-Track, CelesTrak and ESA DISCOS, 0.6 for N2YO, and less where two sources disagree.</p>
-      </details>
-
-      <details id="argus-history">
-        <summary>STORED HISTORY</summary>
-        <div id="argus-history-body"></div>
-      </details>
-
-      <button id="argus-track-target-btn" type="button" class="argus-button argus-track">${TRACK}</button>
-      <button id="argus-generate-report-btn" type="button" class="argus-button">${REPORT}</button>
-      <div id="argus-report-body" class="argus-text" hidden></div>
     </div>
   </div>`;
 
@@ -201,6 +228,7 @@ export function createArgusPanel({
   viewer = null,
   dataManager = null,
   onTrackSatellite = () => {},
+  onStopTracking = () => {},
   onFlyToLocation = () => {},
 } = {}) {
   if (!container) return null;
@@ -212,7 +240,20 @@ export function createArgusPanel({
   let destroyed = false;
 
   container.innerHTML = MARKUP;
-  const element = (name) => container.querySelector(`#argus-${name}`);
+  // The globe view shows these outside of this panel (globeShell.js)
+  const parts = {
+    state: container.querySelector('.argus-state'),
+    ask: container.querySelector('.argus-ask'),
+    reply: container.querySelector('.argus-reply'),
+    card: container.querySelector('#argus-target-card'),
+  };
+  const element = (name) => {
+    for (const place of [container, ...Object.values(parts)]) {
+      const found = place?.querySelector(`#argus-${name}`);
+      if (found) return found;
+    }
+    return null;
+  };
 
   const searchInput = element('search-input');
   const answerEl = element('answer');
@@ -239,7 +280,7 @@ export function createArgusPanel({
   async function refreshStatus() {
     const { status, error } = await argusClient.getStatus();
     if (destroyed) return;
-    show('status', status ? 'ARGUS ONLINE' : 'ARGUS OFFLINE');
+    show('status', status ? 'ARGUS is running' : 'ARGUS is not running');
     element('status').dataset.state = status ? 'online' : 'offline';
     element('log-out').hidden = !status;
     show(
@@ -254,8 +295,15 @@ export function createArgusPanel({
     const weather = await argusClient.getSpaceWeather();
     if (!weather || destroyed) return;
     const speed = weather.solar_wind?.speed_kms;
-    const wind = Number.isFinite(speed) ? `${Math.round(speed)} km/s` : 'N/A';
-    show('weather-badge', `Kp: ${weather.kp_index?.kp ?? 'N/A'} · SW: ${wind}`);
+    const facts = [
+      Number.isFinite(weather.kp_index?.kp) && `Kp ${weather.kp_index.kp}`,
+      Number.isFinite(speed) && `solar wind ${Math.round(speed)} km/s`,
+    ].filter(Boolean);
+    const words = SPACE_WEATHER[weather.status_color] ?? 'Space weather';
+    show(
+      'weather-badge',
+      facts.length ? `${words} (${facts.join(', ')})` : `${words}: not known`,
+    );
     element('weather-badge').dataset.color = weather.status_color;
   }
 
@@ -263,10 +311,13 @@ export function createArgusPanel({
   function showPosition(summary) {
     const { altitude_km, velocity_km_s, origins } = summary;
     altitudeEl.textContent = altitude_km
-      ? `${altitude_km.toFixed(0)} km`
-      : 'N/A';
-    show('sat-vel', velocity_km_s ? `${velocity_km_s.toFixed(2)} km/s` : 'N/A');
-    show('sat-pos', positionText(summary));
+      ? `${count(Math.round(altitude_km))} km`
+      : UNKNOWN;
+    show(
+      'sat-vel',
+      velocity_km_s ? `${velocity_km_s.toFixed(2)} km/s` : UNKNOWN,
+    );
+    show('sat-pos', positionText(summary).replace('N/A', UNKNOWN));
     showIf('position-warning', summary.position_warning);
     show(
       'orbit-origin',
@@ -280,16 +331,15 @@ export function createArgusPanel({
 
   function showOrbit(summary) {
     const number = (value, unit) =>
-      Number.isFinite(value) ? `${count(value)}${unit}` : 'N/A';
+      Number.isFinite(value) ? `${count(value)}${unit}` : UNKNOWN;
     show('sat-perigee', number(summary.perigee_km, ' km'));
     show('sat-apogee', number(summary.apogee_km, ' km'));
     show('sat-tilt', number(summary.inclination_deg, '°'));
-    show('sat-period', number(summary.period_min, ' min'));
+    show('sat-period', number(summary.period_min, ' minutes'));
   }
 
-  function showResult(name, text, color, explanation) {
+  function showResult(name, text, explanation) {
     show(`${name}-status`, text);
-    element(`${name}-status`).style.color = color;
     show(`${name}-explanation`, explanation || 'No result for this object.');
   }
 
@@ -302,8 +352,11 @@ export function createArgusPanel({
     nameEl.textContent = summary.name || `SAT-${summary.norad_id}`;
     show(
       'sat-ids',
-      `NORAD: ${summary.norad_id} · ${summary.cospar_id || 'N/A'}`,
+      [`NORAD number ${summary.norad_id}`, summary.cospar_id]
+        .filter(Boolean)
+        .join(', '),
     );
+    show('sat-what', whatItIs(summary));
     show(
       'name-origin',
       summary.origins?.name ? originText(summary.origins.name) : '',
@@ -313,43 +366,24 @@ export function createArgusPanel({
     showOrbit(summary);
     element('facts').innerHTML = factsHtml(summary);
 
-    const orbitCheck = orbitCheckText(summary);
-    const isWarning = Boolean(summary.is_anomaly || summary.is_threat);
-    // A weak check misses most unusual orbits, so it does not get a green light.
-    const isSure = summary.is_anomaly === false && !summary.anomaly_weak_check;
-    tagEl.textContent = summary.orbit_class || 'NO DATA';
-    tagEl.dataset.tone = isWarning ? 'red' : 'green';
-    showResult(
-      'anomaly',
-      summary.is_threat ? `THREAT · ${orbitCheck}` : orbitCheck,
-      isWarning ? '#ef4444' : isSure ? '#4ade80' : '#94a3b8',
-      summary.anomaly_explanation,
-    );
-    if (summary.status === 'Decayed') {
-      const day = summary.decay_date ? ` on ${summary.decay_date}` : '';
-      tagEl.textContent = 'RE-ENTERED';
-      tagEl.dataset.tone = 'yellow';
-      showResult(
-        'anomaly',
-        'NOT IN ORBIT',
-        '#facc15',
-        `This object re-entered the atmosphere${day}. It is no longer in space.`,
-      );
-    }
+    tagEl.textContent = orbitClassText(summary);
+    const state = stateOf(summary);
+    show('state', state.title);
+    show('state-text', state.text);
+    element('state').dataset.tone = state.tone;
+    showResult('anomaly', state.check, summary.anomaly_explanation);
     showResult(
       'changes',
       orbitChangesText(summary),
-      summary.orbit_changes ? '#facc15' : '#94a3b8',
       summary.orbit_changes_explanation,
     );
     showResult(
       'group',
       orbitGroupText(summary),
-      summary.orbit_group_size ? '#f1f5f9' : '#94a3b8',
       summary.orbit_group_explanation,
     );
 
-    show('sources', summary.sources?.join(' · ') || 'N/A');
+    show('sources', summary.sources?.join(', ') || 'none');
     showIf(
       'sources-failed',
       summary.sources_failed?.length
@@ -359,8 +393,8 @@ export function createArgusPanel({
     show(
       'conf-badge',
       Number.isFinite(summary.confidence_score)
-        ? `CONFIDENCE ${summary.confidence_score.toFixed(1)}`
-        : 'CONFIDENCE N/A',
+        ? `Confidence ${summary.confidence_score.toFixed(1)} of 1.`
+        : '',
     );
 
     // They belong to the satellite that was shown before
@@ -369,6 +403,7 @@ export function createArgusPanel({
       reportBody.textContent = '';
       loadHistory();
     }
+    syncFollowed();
   }
 
   let latestRequest = 0;
@@ -417,8 +452,8 @@ export function createArgusPanel({
     show(
       'isolation',
       isWanted
-        ? 'SHOW ALL SATELLITES'
-        : `SHOW ONLY THE ${count(found?.length ?? 0)} FOUND`,
+        ? 'Show all satellites'
+        : `Show only the ${count(found?.length ?? 0)} found`,
     );
   }
   function removeScan() {
@@ -428,12 +463,18 @@ export function createArgusPanel({
   }
   element('isolation').addEventListener('click', () => isolate(!isIsolated));
   element('clear-scan').addEventListener('click', removeScan);
+  element('close-answer').addEventListener('click', () => {
+    answerEl.hidden = true;
+    latestQuestion += 1; // An answer that is still coming is not wanted any more
+    removeScan();
+  });
 
   function openSatellite(noradId) {
     // Otherwise it stays hidden behind a scan of another place
     if (isIsolated && !found.includes(noradId)) isolate(false);
     loadSatellite(noradId);
     onTrackSatellite(noradId);
+    window.dispatchEvent(new CustomEvent('argus:satellite-opened'));
   }
 
   async function showOnGlobe({ kind, place, satellites }) {
@@ -466,9 +507,10 @@ export function createArgusPanel({
     const { kind, text, norad_id: noradId, place } = answer;
     const origin =
       kind === 'satellite'
-        ? 'The card below shows where each value comes from.'
+        ? '“Show more” on its card says where each value comes from.'
         : answer.origin;
     answerEl.hidden = false;
+    answerEl.dataset.kind = kind;
     answerEl.innerHTML = `
       <div class="argus-question">${escapeHtml(question)}</div>
       <div class="argus-text${kind === 'error' ? ' argus-conflict' : ''}">${markdownToHtml(text)}</div>
@@ -525,30 +567,55 @@ export function createArgusPanel({
   element('scan-btn').addEventListener('click', () =>
     ask(`Satellites over ${element('poi-select').value}`),
   );
+  element('threats-btn').addEventListener('click', () =>
+    ask(`Threats over ${element('poi-select').value}`),
+  );
   element('log-out').addEventListener('click', argusClient.logOut);
 
-  container.addEventListener('click', ({ target }) => {
-    const button = target.closest?.('[data-norad], [data-question]');
-    if (button?.dataset.question) ask(button.dataset.question);
-    else if (button) openSatellite(Number(button.dataset.norad));
-  });
+  const onChosen = (event) => {
+    const button = event.target.closest?.('[data-norad], [data-question]');
+    if (!button) return;
+    event.stopPropagation?.(); // It is heard on the part and on the panel
+    if (button.dataset.question) ask(button.dataset.question);
+    else openSatellite(Number(button.dataset.norad));
+  };
+  container.addEventListener('click', onChosen);
+  parts.ask.addEventListener('click', onChosen);
+  parts.reply.addEventListener('click', onChosen);
 
+  // ── Following it on the globe ──
+  const isFollowed = () =>
+    getViewer()?.trackedEntity?.gevTrackedId ===
+    `satellites:${activeSatelliteId}`;
+  function syncFollowed() {
+    trackButton.textContent = isFollowed() ? 'Stop following' : 'Follow';
+  }
   trackButton.addEventListener('click', async () => {
-    const noradId = activeSatelliteId;
-    const isTracked = await onTrackSatellite(noradId);
-    trackButton.textContent =
-      isTracked === false
-        ? 'NOT AMONG THE SATELLITES ON THE GLOBE'
-        : `✓ TRACKING NORAD ${noradId}`;
-    setTimeout(() => {
-      if (!destroyed) trackButton.textContent = TRACK;
-    }, 3000);
+    if (isFollowed()) {
+      onStopTracking();
+      syncFollowed();
+    } else if ((await onTrackSatellite(activeSatelliteId)) === false) {
+      trackButton.textContent = 'Not on the globe';
+      setTimeout(() => {
+        if (!destroyed) syncFollowed();
+      }, 3000);
+    }
+  });
+  const removeTrackingListener =
+    getViewer()?.trackedEntityChanged?.addEventListener(syncFollowed);
+
+  const details = element('details');
+  const moreButton = element('more');
+  moreButton.addEventListener('click', () => {
+    details.hidden = !details.hidden;
+    moreButton.textContent = details.hidden ? 'Show more' : 'Show less';
+    moreButton.setAttribute('aria-expanded', String(!details.hidden));
   });
 
   reportButton.addEventListener('click', async () => {
     if (isGeneratingReport) return;
     isGeneratingReport = true;
-    reportButton.textContent = 'WRITING AI BRIEFING...';
+    reportButton.textContent = 'Writing the report…';
     reportBody.hidden = false;
     reportBody.textContent =
       'Collecting the data, calculating the position, and asking a language model for the text. Its numbers are checked before you see them...';
@@ -606,12 +673,14 @@ export function createArgusPanel({
   loadSatellite(activeSatelliteId);
 
   return {
+    parts,
     updateTarget,
     loadSatellite,
     ask,
     destroy() {
       destroyed = true;
       timers.forEach(clearInterval);
+      removeTrackingListener?.();
       window.removeEventListener('gev:satellite-tracked', onTracked);
       window.removeEventListener('argus:satellite-selected', onTracked);
       window.removeEventListener('argus:answer', onAnswer);

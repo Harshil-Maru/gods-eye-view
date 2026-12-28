@@ -1,0 +1,42 @@
+  <!-- The globe view: only the globe, one search bar and a menu. src/ui/globeShell.js
+       fills it, and opens the panels of the expert view here one at a time. -->
+  <div id="globe-shell" hidden>
+    <div id="globe-brand"><img src="/logo.svg" alt="" /><span>ARGUS</span></div>
+    <button id="globe-menu-button" class="globe-glass" type="button" aria-haspopup="dialog" aria-controls="globe-menu">Menu</button>
+
+    <section id="globe-card" class="globe-glass" aria-label="Satellite" hidden>
+      <button class="globe-x" type="button" data-globe-close="card" aria-label="Close the satellite">×</button>
+    </section>
+
+    <section id="globe-drawer" class="globe-glass" aria-labelledby="globe-drawer-title" hidden>
+      <header>
+        <h2 id="globe-drawer-title" tabindex="-1"></h2>
+        <p id="globe-drawer-text"></p>
+        <button id="globe-drawer-switch" type="button" role="switch" aria-checked="false" hidden></button>
+        <p id="globe-drawer-note" role="status"></p>
+        <button class="globe-x" type="button" data-globe-close="drawer" aria-label="Close">×</button>
+      </header>
+      <div id="globe-drawer-body"></div>
+      <details id="globe-drawer-help"><summary>What do the buttons mean?</summary><dl></dl></details>
+    </section>
+
+    <div id="globe-dock">
+      <div id="globe-ideas" class="globe-glass" hidden></div>
+      <div id="globe-reply" class="globe-glass"></div>
+      <form id="globe-bar" class="globe-glass" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l5 5" /></svg>
+        <input id="globe-question" type="text" maxlength="2000" autocomplete="off" aria-label="Ask or search" placeholder="Ask or search anything" />
+        <button type="submit">Ask</button>
+      </form>
+      <div id="globe-switches" role="group" aria-label="Show on the globe"></div>
+      <p id="globe-hint" role="status"></p>
+    </div>
+
+    <div id="globe-menu" role="dialog" aria-modal="true" aria-labelledby="globe-menu-title" hidden>
+      <button class="globe-x" type="button" data-globe-close="menu">Close</button>
+      <h2 id="globe-menu-title">Everything ARGUS can do</h2>
+      <div id="globe-menu-groups"></div>
+      <footer id="globe-menu-state"></footer>
+    </div>
+  </div>
+

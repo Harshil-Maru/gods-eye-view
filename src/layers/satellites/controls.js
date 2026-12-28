@@ -49,6 +49,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       layerState._isolatedNorads = new Set(arr.map(Number));
     }
     _applyAirspaceIsolation();
+    parts.labels._syncIssOverlay();
     _notifyRowControls();
   }
 

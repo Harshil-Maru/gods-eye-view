@@ -529,7 +529,7 @@ export const CITY_POIS = {
  * and under the fly_to_location rangeM ceiling (20,000 km).
  */
 export const GLOBE_VIEW = Object.freeze({
-  heightM: 18000000,
+  heightM: 20000000,
   pitchDeg: -90,
   durationS: 2.8,
 });

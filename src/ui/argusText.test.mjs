@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ageText, factsHtml, markdownToHtml, originText } from './argusText.js';
+import {
+  ageText,
+  factsHtml,
+  markdownToHtml,
+  originText,
+  orbitClassText,
+  stateOf,
+  whatItIs,
+} from './argusText.js';
 
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 
@@ -103,7 +111,7 @@ test('facts show their origin, other opinions and what is missing', () => {
   );
   assert.match(
     html,
-    /<dt>OPERATOR<\/dt><dd>ISRO &#60;b&#62;<small>ESA DISCOS · 8 h old · confidence 0\.9<\/small><small class="argus-conflict">N2YO &#60;i&#62; says: Someone else<\/small>/,
+    /<dt>Operator<\/dt><dd>ISRO &#60;b&#62;<small>ESA DISCOS · 8 h old · confidence 0\.9<\/small><small class="argus-conflict">N2YO &#60;i&#62; says: Someone else<\/small>/,
   );
   assert.match(html, /India \(IND\)/);
   assert.match(html, /1,560 kg/);
@@ -117,4 +125,51 @@ test('facts show their origin, other opinions and what is missing', () => {
 
 test('without an answer the card does not say that a source is silent', () => {
   assert.equal(factsHtml({ norad_id: 1 }), '');
+});
+
+test('one sentence says what an object is, and only what is known', () => {
+  const is = (summary) => whatItIs({ origins: {}, ...summary });
+  const india = { country: 'IND', country_name: 'India' };
+  assert.equal(
+    is({ ...india, mission: 'Defense Imaging' }),
+    'Military satellite of India that takes pictures of Earth.',
+  );
+  assert.equal(
+    is({ mission: 'Commercial Com/MetRO' }),
+    'Commercial satellite that relays calls, data or broadcasts and measures the air for weather forecasts.',
+  );
+  assert.equal(
+    is({ ...india, mission: 'Civil Weapon' }),
+    'Satellite of India. Its mission: Civil Weapon.',
+  );
+  assert.equal(
+    is({ ...india, mission: null, mission_estimate: 'Navigation' }),
+    'Satellite of India. ARGUS estimates that it sends signals for navigation.',
+  );
+  assert.equal(is({}), 'Satellite. No source says what it does.');
+  assert.equal(
+    is({ country: 'PRC', object_type: 'DEBRIS' }),
+    'Piece of debris of PRC.',
+  );
+  assert.equal(whatItIs({ norad_id: 1 }), '');
+});
+
+test('the state never sounds safer than the orbit check', () => {
+  const tone = (summary) => stateOf(summary).tone;
+  assert.equal(tone({ is_anomaly: null }), 'gray');
+  assert.equal(tone({ is_anomaly: false, anomaly_weak_check: true }), 'gray');
+  assert.equal(tone({ is_anomaly: false }), 'green');
+  const both = stateOf({ is_anomaly: true, is_threat: true, country: 'PRC' });
+  assert.equal(both.title, 'Unusual orbit');
+  assert.match(both.text, /belongs to PRC.*possible threat/);
+  assert.equal(
+    stateOf({ is_anomaly: false, is_threat: true, country: 'PRC' }).title,
+    'Worth watching',
+  );
+});
+
+test('the class of an orbit is explained', () => {
+  assert.equal(orbitClassText({ orbit_class: 'LEO' }), 'LEO, low orbit');
+  assert.equal(orbitClassText({ orbit_class: 'NEW' }), 'NEW');
+  assert.equal(orbitClassText({}), 'Not known');
 });

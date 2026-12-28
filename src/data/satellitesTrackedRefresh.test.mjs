@@ -334,7 +334,7 @@ test('ISS overlay entry retains the native distance scale and source text', () =
     near: 1_000_000,
     nearValue: 1,
     far: 30_000_000,
-    farValue: 0.4,
+    farValue: 0.8,
   });
   assert.equal(entry.edgeFade, 'keyhole');
   assert.equal(entry.horizonCull, true);
@@ -378,7 +378,7 @@ async function argusLinesStayOnTheLabel(t, given, missionShown) {
 
   assert.equal(satellitesLayer.trackById(25544, { origin: 'user' }), true);
   const entity = viewer.trackedEntity;
-  assert.doesNotMatch(entity.gevLabelModel.details.join(), /ARGUS/);
+  assert.doesNotMatch(entity.gevLabelModel.details.join(), /Owner/);
   await new Promise((resolve) => setImmediate(resolve));
 
   const altitudes = new Set();
@@ -392,9 +392,9 @@ async function argusLinesStayOnTheLabel(t, given, missionShown) {
     assert.equal(details[0], 'STATION · ISS');
     assert.match(details[1], /^\d+ km · LEO · NORAD 25544$/);
     assert.deepEqual(details.slice(2), [
-      'ARGUS DNA · PAYLOAD · CIS',
+      'Owner: CIS',
       `Mission: ${missionShown}`,
-      'Orbit check: UNUSUAL ORBIT',
+      'Orbit check: Unusual orbit',
       `Mass: ${(450_000).toLocaleString()} kg · Data confidence: 94%`,
     ]);
     altitudes.add(details[1]);

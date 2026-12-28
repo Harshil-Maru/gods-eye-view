@@ -10,6 +10,7 @@ export const APPLICATION_TEMPLATES = Object.freeze([
   'welcome',
   'provider-settings',
   'hud-loading',
+  'globe-shell',
 ]);
 const allowed = new Set(APPLICATION_TEMPLATES);
 

@@ -15,11 +15,18 @@ import { satelliteClassColor } from '../../data/satelliteClass.js';
 
 export const ISS_NORAD = 25544;
 
+/** The satellites that always show their name, if the globe has them. */
+export const NAMED_SATELLITES = Object.freeze([
+  [ISS_NORAD, 'ISS'],
+  [48274, 'Tiangong'],
+  [20580, 'Hubble'],
+]);
+
 export const ISS_OVERLAY_SOURCE_ID = 'satellites-iss';
 
 export const ISS_OVERLAY_SOURCE_OPTIONS = Object.freeze({
-  cohortLimit: 1,
-  collisionCapacity: 1,
+  cohortLimit: NAMED_SATELLITES.length,
+  collisionCapacity: NAMED_SATELLITES.length,
   moving: true,
   solveIntervalMs: 125,
 });
@@ -100,13 +107,14 @@ export const _classColor = (group) =>
   Cesium.Color.fromCssColorString(satelliteClassColor(group));
 
 export const POINT_STYLES = {
-  // The ISS keeps its own long-standing red hero styling rather than the
-  // STATION class color: it is the object most users open this layer for, it
-  // carries a permanent name label, and its size/outline already set it apart.
+  // The ISS keeps its own styling rather than the STATION class color: it is
+  // the object most users open this layer for, it carries a permanent name
+  // label, and its size/outline already set it apart. It is not red, because
+  // red means trouble in ARGUS.
   // Its card still reads "STATION · ISS", so the class stays legible.
   iss: {
     pixelSize: 12,
-    color: Cesium.Color.fromCssColorString('#ff4444'),
+    color: Cesium.Color.fromCssColorString('#58e0f0'),
     outlineColor: POINT_OUTLINE,
     outlineWidth: 2,
   },
