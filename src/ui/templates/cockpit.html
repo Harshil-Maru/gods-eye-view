@@ -230,7 +230,7 @@
           <button id="cockpit-brief-previous" type="button" aria-label="Previous briefing page" title="Previous briefing page">
             <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
           </button>
-          <span id="cockpit-brief-position" aria-live="polite">1 / 3</span>
+          <span id="cockpit-brief-position" aria-live="polite">1 / 2</span>
           <button id="cockpit-brief-next" type="button" aria-label="Next briefing page" title="Next briefing page">
             <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
           </button>
@@ -239,7 +239,7 @@
             type="button"
             aria-label="CYCLE OFF"
             aria-pressed="false"
-            title="Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way."
+            title="Cycle briefing pages automatically every 9 seconds (Signals → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way."
           >CYCLE OFF</button>
           <button id="cockpit-signal-toggle" type="button" aria-label="Collapse cockpit briefing panel" aria-expanded="true" title="Collapse briefing panel">
             <span class="material-symbols-outlined" aria-hidden="true">right_panel_close</span>
@@ -249,10 +249,6 @@
       <div class="cockpit-brief-stage">
         <section data-cockpit-brief-page="signals" aria-label="Live signals">
           <ol id="cockpit-signal-list" class="cockpit-signal-list" aria-live="polite"></ol>
-        </section>
-        <section data-cockpit-brief-page="news" aria-label="Latest regional news" hidden>
-          <div id="cockpit-news-status" class="cockpit-brief-status">ACQUIRING REGIONAL NEWS</div>
-          <ol id="cockpit-news-list" class="cockpit-news-list" aria-live="polite"></ol>
         </section>
         <section data-cockpit-brief-page="local" aria-label="Location-based information" hidden>
           <div class="cockpit-local-place">
@@ -272,8 +268,7 @@
         <span id="cockpit-brief-source">SOURCE-BACKED EVENTS · NO SYNTHETIC NEWS</span>
         <nav class="cockpit-brief-tabs" aria-label="Cockpit briefing pages">
           <button type="button" data-cockpit-brief-index="0" aria-label="Show Live Signals" aria-current="true">SIG</button>
-          <button type="button" data-cockpit-brief-index="1" aria-label="Show Regional News">NEWS</button>
-          <button type="button" data-cockpit-brief-index="2" aria-label="Show Local Info">LOCAL</button>
+          <button type="button" data-cockpit-brief-index="1" aria-label="Show Local Info">LOCAL</button>
         </nav>
       </footer>
     </aside>

@@ -6,7 +6,6 @@ import {
   COCKPIT_REGIONAL_REFRESH_MS,
   COCKPIT_REGIONAL_REFRESH_DISTANCE_M,
   COCKPIT_BRIEF_PAGES,
-  formatCockpitBriefAge,
   formatCockpitWindDirection,
 } from './cockpitPresentation.js';
 
@@ -170,15 +169,6 @@ export function maybeRefreshRegionalBrief(info) {
 }
 
 export function renderRegionalBriefStatus(status, info) {
-  if (this.newsStatus) {
-    this.newsStatus.hidden = false;
-    this.newsStatus.dataset.state = status;
-    this.newsStatus.textContent =
-      status === 'loading'
-        ? 'ACQUIRING REGIONAL NEWS'
-        : 'REGIONAL NEWS UNAVAILABLE';
-  }
-  if (status === 'unavailable') this.newsList?.replaceChildren();
   if (this.localPlace && status === 'loading')
     this.localPlace.textContent = 'RESOLVING REGION';
   if (this.localPlace && status === 'unavailable')
@@ -187,34 +177,6 @@ export function renderRegionalBriefStatus(status, info) {
 }
 
 export function renderRegionalBrief(payload, info) {
-  const articles = Array.isArray(payload?.articles) ? payload.articles : [];
-  if (this.newsStatus) {
-    this.newsStatus.hidden = articles.length > 0;
-    this.newsStatus.dataset.state = payload?.newsStatus || 'unavailable';
-    this.newsStatus.textContent =
-      payload?.newsStatus === 'empty'
-        ? 'NO RECENT LOCATION MATCHES'
-        : 'REGIONAL NEWS UNAVAILABLE';
-  }
-  if (this.newsList) {
-    this.newsList.replaceChildren(
-      ...articles.slice(0, 4).map((article) => {
-        const entry = document.createElement('li');
-        const link = document.createElement('a');
-        link.href = article.url;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        const title = document.createElement('strong');
-        title.textContent = article.title;
-        const metadata = document.createElement('span');
-        metadata.textContent = `${article.domain || 'SOURCE'} · ${formatCockpitBriefAge(article.publishedAt)}`;
-        link.append(title, metadata);
-        entry.append(link);
-        return entry;
-      }),
-    );
-  }
-
   const placeLabel =
     payload?.place?.label || payload?.place?.country || 'REGION UNAVAILABLE';
   if (this.localPlace) this.localPlace.textContent = placeLabel.toUpperCase();
@@ -253,8 +215,5 @@ export function renderRegionalBrief(payload, info) {
   }
   if (this.signalStream)
     this.signalStream.dataset.regionalStatus = payload?.status || 'partial';
-  if (this.briefPageIndex === 1 && this.briefSource) {
-    this.briefSource.textContent = `${String(payload?.newsSource || 'REGIONAL NEWS').toUpperCase()} · LOCATION QUERY`;
-  }
   this.scheduleContextLayout();
 }

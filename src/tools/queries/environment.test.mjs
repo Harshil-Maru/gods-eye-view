@@ -63,7 +63,7 @@ test('weather describes current conditions at a point or place', async () => {
   assert.ok(Math.abs(latitude - 30.31) < 1e-9 && longitude === -97.75);
 });
 
-test('the regional brief returns place, weather and at most ten headlines', async () => {
+test('the regional brief returns place and weather, and no headlines', async () => {
   const regional = {
     async getBrief() {
       return {
@@ -75,30 +75,18 @@ test('the regional brief returns place, weather and at most ten headlines', asyn
           kind: 'natural',
         },
         weather: conditions,
-        newsSource: 'Google News RSS',
-        articles: Array.from({ length: 12 }, (_, index) => ({
-          title: `Story ${index}`,
-          url: `https://news.example/${index}`,
-          domain: 'news.example',
-          publishedAt: '2026-10-01T00:00:00Z',
-        })),
+        // An older server may still send these. They must not come through.
+        newsSource: 'Example feed',
+        articles: [{ title: 'Story', url: 'https://news.example/0' }],
       };
     },
   };
   const result = await catalogWith({ regional }).call('get_regional_brief', {
     location: { lat: 30.27, lon: -97.74 },
   });
-  assert.equal(
-    result.summary,
-    'Edwards Plateau: overcast, 26°C, wind 5 km/h; 10 recent headlines.',
-  );
-  assert.equal(result.data.articles.length, 10);
-  assert.deepEqual(result.data.articles[0], {
-    title: 'Story 0',
-    url: 'https://news.example/0',
-    source: 'news.example',
-    published_at: '2026-10-01T00:00:00Z',
-  });
+  assert.equal(result.summary, 'Edwards Plateau: overcast, 26°C, wind 5 km/h.');
+  assert.equal('articles' in result.data, false);
+  assert.equal('news_source' in result.data, false);
 });
 
 const storm = (id, name, latitude, longitude, windKt) => ({

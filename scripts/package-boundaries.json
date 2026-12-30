@@ -276,7 +276,6 @@
       "server/providers/regional.js",
       "server/providers/regional/briefing.js",
       "server/providers/regional/http.js",
-      "server/providers/regional/news.js",
       "server/providers/regional/place.js",
       "server/providers/regional/query.js",
       "server/providers/regional/weather-effects.js",

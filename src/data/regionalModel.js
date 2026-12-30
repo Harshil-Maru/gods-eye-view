@@ -1,21 +1,8 @@
-const MAX_ARTICLES = 5;
-
 function cleanText(value, maxLength = 180) {
   return String(value || '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLength);
-}
-
-function safeHttpUrl(value) {
-  try {
-    const parsed = new URL(String(value || ''));
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-      ? parsed.href
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Normalize a Nominatim reverse-geocode response into cockpit-sized place context. */
@@ -51,40 +38,6 @@ export function normalizeRegionalPlace(payload) {
     country: country || null,
     countryCode: cleanText(address.country_code, 4).toUpperCase() || null,
   };
-}
-
-/** Normalize and deduplicate GDELT ArticleList output without trusting article HTML. */
-export function normalizeRegionalArticles(payload, limit = MAX_ARTICLES) {
-  const rows = Array.isArray(payload?.articles) ? payload.articles : [];
-  const seen = new Set();
-  const articles = [];
-  for (const row of rows) {
-    const url = safeHttpUrl(row?.url || row?.url_mobile);
-    const title = cleanText(row?.title, 180);
-    if (!url || !title) continue;
-    const signature = `${title.toLowerCase()}|${new URL(url).hostname}`;
-    if (seen.has(signature)) continue;
-    seen.add(signature);
-    const rawDate = cleanText(row?.seendate, 32);
-    const compactDate = /^(\d{8})T(\d{6})Z$/.exec(rawDate);
-    const publishedAt = compactDate
-      ? `${compactDate[1].slice(0, 4)}-${compactDate[1].slice(4, 6)}-${compactDate[1].slice(6, 8)}T${compactDate[2].slice(0, 2)}:${compactDate[2].slice(2, 4)}:${compactDate[2].slice(4, 6)}Z`
-      : Number.isNaN(Date.parse(rawDate))
-        ? null
-        : new Date(rawDate).toISOString();
-    articles.push({
-      title,
-      url,
-      domain: cleanText(
-        row?.domain || new URL(url).hostname.replace(/^www\./, ''),
-        80,
-      ),
-      publishedAt,
-      sourceCountry: cleanText(row?.sourcecountry, 60) || null,
-    });
-    if (articles.length >= Math.max(1, Math.min(MAX_ARTICLES, limit))) break;
-  }
-  return articles;
 }
 
 /** Normalize Open-Meteo current conditions into a small source-stamped record. */

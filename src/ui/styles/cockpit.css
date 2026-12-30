@@ -952,7 +952,7 @@ body.cockpit-mode #view-switcher button {
   border-top-color: rgba(116, 219, 255, 0.72);
 }
 /* CONTACT LOST reuses the amber the app already spends on unknown/stale inputs
-   (.cockpit-context-cohorts > div.unknown, .cockpit-brief-status[data-state="unavailable"]),
+   (.cockpit-context-cohorts > div.unknown),
    so a held last-known readout never reads as a live one. */
 .cockpit-context-window[data-state='lost'] {
   border-top-color: rgba(213, 168, 99, 0.72);
@@ -1712,68 +1712,6 @@ body.cockpit-mode #view-switcher button {
   letter-spacing: 0.06em;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.cockpit-news-list {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.cockpit-news-list:empty {
-  display: none;
-}
-.cockpit-news-list li {
-  border-left: 1px solid
-    color-mix(in srgb, var(--cockpit-accent) 62%, transparent);
-  background: rgba(0, 7, 12, 0.3);
-}
-.cockpit-news-list a {
-  display: grid;
-  gap: 4px;
-  padding: 7px 9px;
-  color: inherit;
-  text-decoration: none;
-}
-.cockpit-news-list a:hover,
-.cockpit-news-list a:focus-visible {
-  background: color-mix(in srgb, var(--cockpit-accent) 8%, transparent);
-  outline: 1px solid color-mix(in srgb, var(--cockpit-accent) 46%, transparent);
-}
-.cockpit-news-list strong {
-  display: -webkit-box;
-  overflow: hidden;
-  color: rgba(244, 251, 255, 0.88);
-  font-size: max(8px, var(--smallest-text, 0px));
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: 0.045em;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.cockpit-news-list span {
-  color: color-mix(
-    in srgb,
-    var(--cockpit-accent) 65%,
-    rgba(244, 251, 255, 0.42)
-  );
-  font-size: max(6px, var(--smallest-text, 0px));
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.cockpit-brief-status {
-  display: grid;
-  min-height: 0;
-  place-items: center;
-  padding: 18px 10px;
-  border: 0;
-  color: rgba(244, 251, 255, 0.45);
-  font-size: max(7px, var(--smallest-text, 0px));
-  letter-spacing: 0.13em;
-  text-align: center;
-}
-.cockpit-brief-status[data-state='unavailable'] {
-  color: #d5a863;
 }
 .cockpit-local-place {
   display: grid;

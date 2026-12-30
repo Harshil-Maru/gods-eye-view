@@ -147,7 +147,6 @@
   "server/providers/regional.js",
   "server/providers/regional/briefing.js",
   "server/providers/regional/http.js",
-  "server/providers/regional/news.js",
   "server/providers/regional/place.js",
   "src/nominatimGeocode.js",
   "src/nominatimGeocode.test.mjs",

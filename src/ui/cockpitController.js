@@ -175,8 +175,6 @@ export class CockpitViewController {
     this.briefTabs = Array.from(
       document.querySelectorAll('[data-cockpit-brief-index]'),
     );
-    this.newsStatus = document.getElementById('cockpit-news-status');
-    this.newsList = document.getElementById('cockpit-news-list');
     this.localPlace = document.getElementById('cockpit-local-place');
     this.localCoordinates = document.getElementById(
       'cockpit-local-coordinates',

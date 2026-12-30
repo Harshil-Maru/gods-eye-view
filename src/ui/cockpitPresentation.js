@@ -32,10 +32,10 @@ export const COCKPIT_GROUND_WAIT_TIMEOUT_MS = 5000;
 export const COCKPIT_BRIEF_ROTATE_MS = 9000;
 
 export const COCKPIT_BRIEF_CYCLE_OFF_HELP =
-  'Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.';
+  'Cycle briefing pages automatically every 9 seconds (Signals → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.';
 
 export const COCKPIT_BRIEF_CYCLE_ON_HELP =
-  'Stop automatic page cycling. Previous, Next, and the SIG/NEWS/LOCAL tabs stay available.';
+  'Stop automatic page cycling. Previous, Next, and the SIG/LOCAL tabs stay available.';
 
 export const COCKPIT_REGIONAL_REFRESH_MS = 5 * 60_000;
 
@@ -47,12 +47,6 @@ export const COCKPIT_BRIEF_PAGES = [
     kicker: 'LIVE SIGNALS',
     subtitle: 'OBSERVED / MAPPED PINGS',
     source: 'SOURCE-BACKED EVENTS · NO SYNTHETIC NEWS',
-  },
-  {
-    id: 'news',
-    kicker: 'REGIONAL NEWS',
-    subtitle: 'LATEST LOCATION-MATCHED REPORTING',
-    source: 'GOOGLE NEWS RSS · LOCATION QUERY · RECENT',
   },
   {
     id: 'local',
@@ -76,15 +70,6 @@ export function isRenderedOnScreen(element) {
   }
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
-}
-
-export function formatCockpitBriefAge(value) {
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return 'TIME UNKNOWN';
-  const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000));
-  if (minutes < 60) return `${minutes}M AGO`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}H AGO` : `${Math.round(hours / 24)}D AGO`;
 }
 
 export function formatCockpitWindDirection(value) {

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeRegionalArticles,
   normalizeRegionalPlace,
   normalizeRegionalWeather,
   regionalDistanceM,
@@ -16,18 +15,6 @@ test('normalizes a regional place with stable locality fallback', () => {
     country: 'United States', countryCode: 'US',
   });
   assert.equal(normalizeRegionalPlace({ address: {} }), null);
-});
-
-test('normalizes, deduplicates, and rejects unsafe regional-news rows', () => {
-  const articles = normalizeRegionalArticles({ articles: [
-    { title: 'Regional update', url: 'https://news.example/one', domain: 'news.example', seendate: '20260722T081500Z' },
-    { title: 'Regional   update', url: 'https://news.example/two' },
-    { title: 'Unsafe', url: 'javascript:alert(1)' },
-    { title: 'Second story', url: 'https://other.example/story', seendate: '2026-07-22T07:00:00Z' },
-  ] });
-  assert.equal(articles.length, 2);
-  assert.equal(articles[0].publishedAt, '2026-07-22T08:15:00Z');
-  assert.equal(articles[1].domain, 'other.example');
 });
 
 test('normalizes weather values and labels WMO conditions', () => {

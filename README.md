@@ -225,7 +225,7 @@ Real-time cockpit mode, built from live flight data: the camera rides your conta
 
 ![Jumping between live aircraft and falling straight into a cockpit view](docs/media/12-switch-aircraft-cockpit.gif)
 
-The cockpit even carries its own briefing strip: nearby live signals, regional headlines, and real local weather — with an opt-in **WX** mode that renders volumetric clouds from actual observations around your aircraft.
+The cockpit even carries its own briefing strip: nearby live signals and real local weather — with an opt-in **WX** mode that renders volumetric clouds from actual observations around your aircraft.
 
 ![A live military contact ridden through Normal, NVG, and Ironbow FLIR with dense detection](docs/media/start-here/military-cockpit-dense-google-3d.gif)
 

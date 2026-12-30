@@ -133,7 +133,7 @@ test('an obsolete regional briefing cannot publish after Cockpit disposal', asyn
     });
     owner.dispose();
     assert.equal(signal.aborted, true);
-    finish({ articles: [] });
+    finish({ place: null });
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(published, []);
     assert.equal(owner.regionalBriefAbort, null);
@@ -183,7 +183,7 @@ test('stopped Cockpit cannot rearm briefing rotation or request a fresh region',
         regionalDistanceM: () => Infinity,
         fetchRegionalBrief: () => {
           fetches++;
-          return Promise.resolve({ articles: [] });
+          return Promise.resolve({ place: null });
         },
         releaseContinuousRender() {},
       },

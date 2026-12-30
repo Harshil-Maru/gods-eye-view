@@ -124,9 +124,7 @@ export const getWeather = defineTool({
 export const getRegionalBrief = defineTool({
   name: 'get_regional_brief',
   title: 'Regional brief',
-  description:
-    'What and where a location is, its current weather, and recent news ' +
-    'headlines for the region.',
+  description: 'What and where a location is, and its current weather.',
   inputSchema: {
     type: 'object',
     properties: { location: POINT_SCHEMA },
@@ -140,16 +138,10 @@ export const getRegionalBrief = defineTool({
       signal,
     });
     const place = brief?.place ?? null;
-    const articles = (brief?.articles || []).slice(0, 10).map((article) => ({
-      title: article.title ?? null,
-      url: article.url ?? null,
-      source: article.domain ?? null,
-      published_at: article.publishedAt ?? null,
-    }));
     const weather = weatherRow(brief?.weather);
     const label = place?.label || point.label;
     return {
-      summary: `${label}: ${describeWeather(weather)}; ${countNoun(articles.length, 'recent headline')}.`,
+      summary: `${label}: ${describeWeather(weather)}.`,
       data: {
         location: point,
         place: place && {
@@ -160,8 +152,6 @@ export const getRegionalBrief = defineTool({
           kind: place.kind ?? null,
         },
         weather,
-        news_source: brief?.newsSource ?? null,
-        articles,
       },
     };
   },

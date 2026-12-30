@@ -1,7 +1,6 @@
 import { makeRateLimiter, clientKey } from '../common/rate-limit.js';
 import { fetchRegionalPlace } from './place.js';
 import { fetchRegionalWeather } from './weather.js';
-import { fetchRegionalNews } from './news.js';
 import { validRegionalPoint } from './query.js';
 import { coalesceProxyRequest } from '../common/http.js';
 
@@ -15,8 +14,8 @@ const REGIONAL_BRIEF_STALE_MS = 60 * 60_000;
 const REGIONAL_BRIEF_MAX_CACHE = 120;
 
 /** True when at least one regional source produced usable data. */
-function regionalBriefHasAnySource({ place, weather, news } = {}) {
-  return Boolean(place || weather || (news && news.status !== 'unavailable'));
+function regionalBriefHasAnySource({ place, weather } = {}) {
+  return Boolean(place || weather);
 }
 
 function regionalBriefProxy({ placeProvider = fetchRegionalPlace } = {}) {
@@ -46,23 +45,17 @@ function regionalBriefProxy({ placeProvider = fetchRegionalPlace } = {}) {
     const place = placeResult.status === 'fulfilled' ? placeResult.value : null;
     const weather =
       weatherResult.status === 'fulfilled' ? weatherResult.value : null;
-    const news = await fetchRegionalNews(place);
-    if (!regionalBriefHasAnySource({ place, weather, news })) {
+    if (!regionalBriefHasAnySource({ place, weather })) {
       throw new Error('All regional briefing sources unavailable');
     }
     const payload = {
-      status:
-        place && weather && news.status !== 'unavailable' ? 'ready' : 'partial',
+      status: place && weather ? 'ready' : 'partial',
       retrievedAt: new Date().toISOString(),
       coordinates: point,
       place,
       placeStatus: place ? 'ready' : 'unavailable',
       weather,
       weatherStatus: weather ? 'ready' : 'unavailable',
-      newsStatus: news.status,
-      newsQuery: news.query,
-      newsSource: news.source,
-      articles: news.articles,
     };
     _regionalBriefCache.set(key, { payload, cachedAt: Date.now() });
     trimRegionalBriefCache();

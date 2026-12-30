@@ -101,11 +101,9 @@ test('regional brief treats an all-source outage as total failure', () => {
   assert.equal(regionalBriefHasAnySource({
     place: null,
     weather: null,
-    news: { status: 'unavailable' },
   }), false);
   assert.equal(regionalBriefHasAnySource({
     place: { country: 'United States' },
     weather: null,
-    news: { status: 'unavailable' },
   }), true);
 });
