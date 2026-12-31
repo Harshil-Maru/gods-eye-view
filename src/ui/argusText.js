@@ -106,6 +106,24 @@ export function ageText(time, now = Date.now()) {
     : `${Math.round(hours / 24)} days old`;
 }
 
+// The collection runs once a day. So one evening without it is noticed the next morning
+const COLLECTION_LATE_HOURS = 36;
+
+/**
+ * Says that the daily collection of orbits does not work, or nothing if it does.
+ * @param {string|null} [lastCollection] When it worked last, from the status of ARGUS
+ * @param {number} [now]
+ */
+export function collectionWarning(lastCollection, now = Date.now()) {
+  const hours = (now - Date.parse(lastCollection)) / 3_600_000;
+  if (!(hours > COLLECTION_LATE_HOURS)) return '';
+  const time =
+    hours < 48
+      ? `${Math.round(hours)} hours`
+      : `${Math.round(hours / 24)} days`;
+  return `No new orbits were collected for ${time}, so ARGUS can miss orbit changes. The file logs/collect_daily_tles.log says why.`;
+}
+
 /**
  * Where a value comes from, how old it is and how far to trust it.
  * @param {Object} origin From `origins` of the summary (satellite_dna/origins.py)

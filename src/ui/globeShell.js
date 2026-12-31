@@ -346,7 +346,9 @@ export function createGlobeShell({
       noted = null;
       isLeft = false;
     }
-    const hint = noted ? layerNote(nameOf(noted), layerOf(noted)).text : '';
+    const hint = noted
+      ? layerNote(nameOf(noted), layerOf(noted)).text
+      : argus.getWarning();
     if ($('globe-hint').textContent !== hint)
       $('globe-hint').textContent = hint;
     syncDrawer();

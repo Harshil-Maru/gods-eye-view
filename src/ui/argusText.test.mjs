@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ageText,
+  collectionWarning,
   factsHtml,
   markdownToHtml,
   originText,
@@ -59,6 +60,20 @@ test('an age is told in words', () => {
     [null, 'age unknown'],
   ])
     assert.equal(ageText(time, NOW), text, String(time));
+});
+
+test('a collection that is late is told in words', () => {
+  for (const [time, words] of [
+    ['2026-12-27T14:30:00Z', null], // One day, as planned
+    ['2026-12-26T18:00:00Z', 'for 42 hours'],
+    ['2026-12-25T12:00:00Z', 'for 3 days'],
+    [null, null], // It never ran
+    [undefined, null],
+  ]) {
+    const warning = collectionWarning(time, NOW);
+    if (words) assert.ok(warning.includes(words), warning);
+    else assert.equal(warning, '', String(time));
+  }
 });
 
 test('the origin of a value names everything that is known about it', () => {

@@ -19,6 +19,7 @@ import {
 import { connectCurves, historyHtml } from './argusHistory.js';
 import {
   ageText,
+  collectionWarning,
   count,
   factsHtml,
   markdownToHtml,
@@ -101,6 +102,7 @@ const MARKUP = `
     <div class="argus-card argus-state">
       <strong id="argus-status" data-state="unknown">Connecting to ARGUS</strong>
       <span id="argus-numbers" class="argus-note"></span>
+      <span id="argus-collection" class="argus-conflict" hidden></span>
       <span id="argus-weather-badge"></span>
       <button id="argus-log-out" type="button" class="argus-chip" hidden>Log out</button>
     </div>
@@ -277,6 +279,7 @@ export function createArgusPanel({
   }
 
   // ── Status and space weather ──
+  let warning = '';
   async function refreshStatus() {
     const { status, error } = await argusClient.getStatus();
     if (destroyed) return;
@@ -289,6 +292,8 @@ export function createArgusPanel({
         ? `${count(status.satellites)} satellites and ${count(status.orbits)} orbits stored, the newest ${ageText(status.newest_orbit)}`
         : error,
     );
+    warning = collectionWarning(status?.last_collection);
+    showIf('collection', warning);
   }
 
   async function refreshWeather() {
@@ -679,6 +684,7 @@ export function createArgusPanel({
     updateTarget,
     loadSatellite,
     ask,
+    getWarning: () => warning,
     destroy() {
       destroyed = true;
       timers.forEach(clearInterval);

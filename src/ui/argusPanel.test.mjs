@@ -618,6 +618,23 @@ test('the panel shows whether ARGUS is running and what it has stored', async (t
   );
 });
 
+for (const [hours, words] of [
+  [80, /for 3 days/],
+  [5, /^$/],
+])
+  test(`the panel warns if the last collection is late: ${hours} h ago`, async (t) => {
+    const last_collection = new Date(
+      Date.now() - hours * 3_600_000,
+    ).toISOString();
+    t.mock.method(argusClient, 'getStatus', async () => ({
+      status: { satellites: 1, orbits: 1, newest_orbit: null, last_collection },
+    }));
+    const element = await panelFor(t, ISS);
+    assert.match(element.panel.getWarning(), words);
+    assert.match(element('#argus-collection').textContent, words);
+    assert.equal(element('#argus-collection').hidden, hours === 5);
+  });
+
 test('the panel says why ARGUS is offline', async (t) => {
   t.mock.method(argusClient, 'getStatus', async () => ({
     error: 'ARGUS is not running.',
